@@ -106,6 +106,7 @@
   body.touch #hsBtn { right: auto; left: 12px; bottom: 262px; font-size: 13px; padding: 6px 10px; } /* 👋🧘 düğmelerinin üstünde */
   #prompt { display: none; position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); background: #000b; padding: 8px 16px; border-radius: 12px; font-size: 16px; white-space: nowrap; }
   body.touch #prompt { bottom: 300px; font-size: 14px; white-space: normal; max-width: 80vw; text-align: center; }
+  body.touch #smHud { top: auto !important; bottom: 368px; font-size: 13px !important; } /* ⛄ "Elindeki kar": üstte skor tablosuna biniyordu; etkileşim yazısının üstünde */
   #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 20; }
   #fade.on { opacity: 1; }
   #blind { position: fixed; inset: 0; background: #05060ff2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; z-index: 15; font-size: 26px; text-align: center; }
@@ -141,6 +142,7 @@
     body.touch #chatBtn { right: 230px; bottom: 6px; } /* sağ üstte skor tablosunun altında kalıyordu */
     #scores { max-height: 84px; overflow-y: auto; pointer-events: auto; overscroll-behavior: contain; } /* çok oyuncuda ❄️ etkileşim düğmesine (üstü 96 px) uzamasın, kaydırılsın */
     body.touch #prompt { bottom: 96px; left: 42%; max-width: 38vw; }
+    body.touch #smHud { bottom: 44px; } /* ⛄ alt ortada, 🙈 düğmesinin üstünde */
   }
 </style>
 <script type="importmap">

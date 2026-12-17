@@ -157,7 +157,7 @@ export class ReconnectingSocket extends EventTarget {
     this.char = m.char; this.rec = { ...(this.rec || {}), token: m.token }; this.save(true);
     store(sessionStorage, TAB_KEY, String(m.char));
     this.deliver({ t: 'hello', id: m.id, spots: m.spots });
-    if (!this.inGame) { this.inGame = true; this.deliver({ t: 'joined', char: m.char, p: m.p }); this.leaveButton(); }
+    if (!this.inGame) { this.inGame = true; this.deliver({ t: 'joined', char: m.char, p: m.p, feat: m.feat }); this.leaveButton(); }
     const text = this.mode === 'reconnect' ? '✅ Yeniden bağlandı, oyun kaldığı yerden sürüyor.' : m.restored ? '✅ Kaldığın yerden devam ediyorsun.' : '';
     banner(text, { color: '#1b6e64ee', hideAfter: 2500 });
   }

@@ -8,6 +8,7 @@ import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseIn
 import { initFood, makeFood, foodAction, useLabel, doneText, bite, isFood } from './food.js'; // 🍰 tatlılar, içecekler
 import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
 import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
+import { initSnowman, snowmanAction } from './snowman.js'; // ⛄ kar topla, kardan adam yap
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 import { addYard2, forestSpot, YARD } from './yard2.js'; // 🏡 çatı, ağaç ev, çardak, otobüs durağı, köy (bahçe genişledi)
@@ -1006,6 +1007,7 @@ function interaction() {
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); sfx('trapdoor') || beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
     return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => { teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true); sfx('trapdoor', { vol: 0.7, rate: 1.1 }); } };
+  const sa = snowmanAction(me); if (sa) return sa; // ⛄ kar topla / kardan adama ekle
   const fa = foodAction(me); if (fa) return fa; // 🍰 tatlı / içecek al
   const pa = poseAction(me); if (pa) return pa; // 🪑 otur / uzan / kalk
   if (me.cup && !(me.avatar.sipT > 0)) return { ...useLabel(me.cup, SIPS - (me.sips || 0)), act: sipCoffee }; // 🍰 iç / ye
@@ -1032,7 +1034,7 @@ ws.onmessage = e => {
   if (m.t === 'hello') { myId = m.id; SPOTS = m.spots || []; }
   else if (m.t === 'tp') { if (me) teleport(m.p, undefined, m.fade); }
   else if (m.t === 'error') { $('err').textContent = m.msg; $('joinBtn').disabled = false; }
-  else if (m.t === 'joined') startLocal(m.char, m.p);
+  else if (m.t === 'joined') { if (m.feat) applyFeat(m.feat); startLocal(m.char, m.p); } // 🔌 feat önce: bahçede yenileyen ilk karede eve sıkıştırılmasın
   else if (m.t === 'snap') onSnap(m);
   else if (m.t === 'fx') onFx(m);
   else if (m.t === 'chat') onChat(m);
@@ -1068,8 +1070,9 @@ $('joinBtn').onclick = () => {
 };
 
 function startLocal(char, p) {
-  joined = true; myChar = char;
+  myChar = char;
   me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3(), vy: 0 };
+  joined = true; // 🔌 me hazır olunca: Avatar hata verirse onSnap me=null ile her karede çökmesin
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
   setTimeout(() => { loadChar(4); loadChar(5); }, 2500); // dönüşüm modellerini önceden yükle (dönüşüm anında olsun)
@@ -1541,6 +1544,7 @@ function tick() {
 }
 initFood({ scene, send, CAFE, colliders }); // 🍰 kafede tatlı vitrini, ürün noktaları
 initAnim({ scene, propLoads, send, remotes, getMe: () => me, isJoined: () => joined, canAct }); // 🪑 oturma, uzanma, el sallama
+initSnowman({ scene, ws, send, colliders, getFeat: () => feat, canAct }); // ⛄ kardan adam
 initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }

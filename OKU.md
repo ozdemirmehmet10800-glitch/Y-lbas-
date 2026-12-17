@@ -44,6 +44,11 @@ Not: bu koruma eklendikten sonraki ilk güncellemede açık sekmelerde eski kod 
 
 Kod `public/net.js` ve `server.js` içindeki "Yeniden bağlanma" bölümünde.
 
+## ⛄ Kardan adam
+Bahçe açıkken bahçenin köşelerindeki **kar yığınlarına** git, **E** (telefonda "Topla") ile kar topla; elinde en çok 5 avuç taşırsın (üstte "❄️ Elindeki kar" yazar). Arka bahçedeki mavi halkaya gel, **E** ("Ekle") ile kardan adama kar ekle: önce alt top (4 kar), sonra gövde (3), sonra baş (2). Ardından **E** ("Süsle") ile gözler ve havuç burun, atkı ve şapka takılır. Herkes aynı kardan adamı görür, birlikte yaparsınız. Bitince yapan herkes **+2 puan** alır; kardan adam 2 dakika durur, sonra erir ve yenisi yapılabilir. Kartopu atmak (Q) bundan ayrıdır, topladığın karı harcamaz. Sunucu yeniden başlarsa kardan adam ve eldeki kar sıfırlanır.
+
+Kod `public/snowman.js` ve `server.js` içindeki "Kardan adam" bölümünde.
+
 ## ☕ Kafe
 Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (telefonda "Gir") ile kafeye geçersin. İçeride tezgâh, masalar ve bir kanepe köşesi var. Tezgâhta üç kahve var: **Türk kahvesi**, **Latte** ve **Americano**. Önüne gidip **E** ("Al") ile kahveni alırsın. Sonra her yerde **E** ("İç") ile bir yudum içersin; 3 yudumda kahve biter. Herkes senin içtiğini görür. Kapıdaki "🚪 EVE DÖN" ile salona dönersin.
 

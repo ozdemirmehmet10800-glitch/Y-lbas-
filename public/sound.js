@@ -17,6 +17,8 @@ const SFX = {
   // 🎆 havai fişek ve yılbaşı geri sayımı (fireworks.js), kafede yudum
   fw_launch: ['fw_launch'], fw_boom: ['fw_boom'], fw_crackle: ['fw_crackle'], crowd_cheer: ['crowd_cheer'], sip: ['sip'],
   v_countdown: ['v_countdown'], // "On! Dokuz! ... Bir! MUTLU YILLAR!" (sfxPart ile sayı sayı çalınır)
+  // ⛄ kardan adam (snowman.js çağırır; konumlu: sfx('sm_add', { pos: [x, 0, z] }))
+  sm_take: ['sm_take1', 'sm_take2'], sm_add: ['sm_add1', 'sm_add2'], sm_deco: ['sm_deco1', 'sm_deco2'], sm_done: ['sm_done'], sm_melt: ['sm_melt'],
 };
 const LOOPS = { fire: 'fire_loop', wind: 'wind_loop', music: 'music' };
 const MUSIC_VOL = 0.2;

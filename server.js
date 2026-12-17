@@ -234,6 +234,7 @@ function okPose(q) { // 'pose' dalındaki doğrulamanın aynısı (h 0..40: dön
 function catchUp(ws) { // 🎉 geri sayım sürerken giren / geri dönen de kalan süreyi görsün
   const left = cdUntil - CD_SHOW - Date.now();
   if (left > 300) ws.send(JSON.stringify({ t: 'fx', kind: 'countdown', ms: left, text: '🎉 Yılbaşı geri sayımı sürüyor!' }));
+  ws.send(smState()); // ⛄ kardan adamın şu anki hâli
 }
 function noteWitness(from, board) { // from: tabloyu getiren karakter (kendi puanına tanık olamaz)
   if (!board || typeof board !== 'object') return;
@@ -307,9 +308,55 @@ function resume(tmp, ws, m) { // yeniden bağlanan istemci; dönen oyuncu bu ba�
     if (!restored) broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
   }
   if (restored && me.hidden < 0) me.pose = okPose(m.pose); // 🪑 oturuyorduysa oturmaya devam (istemcideki poz ile aynı)
-  ws.send(JSON.stringify({ t: 'resumed', id: me.id, char: me.char, p: me.p, token: me.token, spots: HIDE_SPOTS, restored }));
-  catchUp(ws);
+  ws.send(JSON.stringify({ t: 'resumed', id: me.id, char: me.char, p: me.p, token: me.token, spots: HIDE_SPOTS, restored, feat })); // feat: ilk snapshot'tan önce bahçe açık mı bilinsin
+  catchUp(ws); ws.send(JSON.stringify({ t: 'smc', n: me.snow || 0 })); // ⛄ elindeki kar
   return me;
+}
+// 🛡️ Uzun Adam için güvenli bölgeler (çardağın altı, ağaç ev): içindekini görmez, kovalamaz, yakalamaz. [x1, z1, x2, z2] (B2'nin planıyla dolacak)
+const SAFE_ZONES = [[-25.6, -3.1, -18.4, 3.1], [20.6, -9.6, 25.4, -0.8]]; // çardak, ağaç ev (merdiven dahil) — kaynak: B2 public/yard2.js ZONES.pergola / ZONES.treeHouse
+const inSafe = p => SAFE_ZONES.some(([x1, z1, x2, z2]) => p[0] > x1 && p[0] < x2 && p[2] > z1 && p[2] < z2);
+
+// ---------------- ⛄ Kardan adam (istemci: public/snowman.js) ----------------
+// Bahçedeki kar yığınlarından E ile kar toplanır (elde en çok SM_HOLD), yapım noktasında kardan adama eklenir.
+// Aşamalar: alt top, gövde, baş (kar ister), sonra göz/burun, atkı, şapka (yalnızca E). Herkes aynı kardan adamı görür, birlikte yapılır.
+// Tamamlanınca yapan herkese SM_PRIZE puan; SM_STAY kadar durur, sonra erir ve yenisi yapılabilir. Sunucu yeniden başlarsa sıfırdan başlar.
+const SM_POS = [-0.5, -12.8];                                // yapım noktası (arka bahçe, boş alan)
+const SM_PILES = [[-13, 12.5], [13.5, -12.8], [-24, 10.5]];   // kar yığınları (bahçenin boş köşeleri)
+const SM_STAGES = [{ n: 'alt top', need: 4 }, { n: 'gövde', need: 3 }, { n: 'baş', need: 2 },
+  { n: 'gözler ve havuç burun', need: 0 }, { n: 'atkı', need: 0 }, { n: 'şapka', need: 0 }];
+const SM_HOLD = 5, SM_PRIZE = 2, SM_STAY = 120000;
+let sm = { st: 0, prog: 0, by: new Map(), doneAt: 0 }; // by: oyuncu id -> ad
+const smState = () => JSON.stringify({ t: 'sm', st: sm.st, prog: sm.prog, need: SM_STAGES[sm.st]?.need ?? 0,
+  n: SM_STAGES[sm.st]?.n || '', done: sm.st >= SM_STAGES.length, pos: SM_POS, piles: SM_PILES, hold: SM_HOLD });
+function smMelt() { sm = { st: 0, prog: 0, by: new Map(), doneAt: 0 }; broadcast({ t: 'fx', kind: 'msg', text: '⛄ Kardan adam eridi. Yenisini yapabilirsiniz!' }); broadcast(JSON.parse(smState())); }
+function snowMsg(me, m, now) {
+  if (!feat.yard || me.hidden >= 0 || !inYard(me.p) || now - (me.lastSm || 0) < 450) return;
+  me.lastSm = now;
+  const smc = () => me.ws.readyState === 1 && me.ws.send(JSON.stringify({ t: 'smc', n: me.snow || 0 }));
+  if (m.t === 'sm_take') { // kar yığınından bir avuç
+    if ((me.snow || 0) >= SM_HOLD || !SM_PILES.some(([x, z]) => Math.hypot(me.p[0] - x, me.p[2] - z) < 1.8)) return;
+    me.snow = (me.snow || 0) + 1; return smc();
+  }
+  // sm_add: yapım noktasında ekle / süsle
+  if (sm.st >= SM_STAGES.length || Math.hypot(me.p[0] - SM_POS[0], me.p[2] - SM_POS[1]) > 2) return;
+  const s = SM_STAGES[sm.st];
+  if (s.need) {
+    if (!me.snow) return;
+    const use = Math.min(me.snow, s.need - sm.prog);
+    me.snow -= use; sm.prog += use; smc();
+    if (sm.prog < s.need) { sm.by.set(me.id, me.name); return broadcast(JSON.parse(smState())); }
+  }
+  sm.by.set(me.id, me.name); sm.st++; sm.prog = 0;
+  if (sm.st < SM_STAGES.length) {
+    broadcast({ t: 'fx', kind: 'msg', text: `⛄ ${displayName(me)}: ${s.n} tamam!` });
+  } else { // bitti: ödül
+    sm.doneAt = now;
+    const names = [];
+    for (const id of sm.by.keys()) { const p = players.get(id); if (p && p.joined) { p.score += SM_PRIZE; names.push(displayName(p)); } }
+    broadcast({ t: 'fx', kind: 'msg', text: `⛄ Kardan adam tamamlandı! Yapanlar: ${names.join(', ')} (+${SM_PRIZE} 🎁)` });
+    setTimeout(smMelt, SM_STAY);
+  }
+  broadcast(JSON.parse(smState()));
 }
 function heldFor(ws, m) { // lobideki sekme: bu tarayıcının jetonlarıyla tutulan (bağlantısı kopmuş) oyuncular lobide boş görünsün
   const toks = Array.isArray(m.tokens) ? m.tokens.slice(0, 10) : [];
@@ -340,10 +387,11 @@ wss.on('connection', ws => {
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
       me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.hidden = -1; me.joined = true;
       me.p = START_POS[c].slice();
-      ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p, token: (me.token = newToken()) })); catchUp(ws); // 🔌 jeton: yeniden bağlanınca aynı oyuncuya dönmek için; 🎉 süren geri sayım
+      ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p, feat, token: (me.token = newToken()) })); catchUp(ws); // 🔌 jeton: yeniden bağlanınca aynı oyuncuya dönmek için; 🎉 süren geri sayım
       topUpGifts();
       broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
     } else if (!me.joined) return;
+    else if (m.t === 'sm_take' || m.t === 'sm_add') snowMsg(me, m, now); // ⛄ kar topla / kardan adama ekle
     else if ((m.t === 'snow' && !(feat.snow && feat.yard)) || (['hs_start', 'hide'].includes(m.t) && !feat.hs)) return; // kapalı özellikler
     else if (m.t === 'state') {
       if (me.hidden >= 0) return; // saklanan oyuncu yerinden kıpırdamaz
@@ -519,7 +567,7 @@ function monsterStep(dt) {
   if (feat.yard && !m.chase && now > m.cool) {
     let best = null, bd = SEE_R;
     for (const p of players.values()) {
-      if (!p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5) continue; // uçanı yakalayamaz
+      if (!p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5 || inSafe(p.p)) continue; // uçanı ve güvenli bölgedekini yakalayamaz
       const d = Math.hypot(p.p[0] - m.x, p.p[2] - m.z);
       if (d < bd) { bd = d; best = p; }
     }
@@ -527,7 +575,7 @@ function monsterStep(dt) {
   }
   if (m.chase) {
     const p = players.get(m.chase);
-    if (!feat.yard || !p || !p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5 || Math.hypot(p.p[0] - m.x, p.p[2] - m.z) > SEE_R + 5) {
+    if (!feat.yard || !p || !p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5 || inSafe(p.p) || Math.hypot(p.p[0] - m.x, p.p[2] - m.z) > SEE_R + 5) {
       m.chase = null; m.cool = now + 3000; backToPath(); return;
     }
     m.anim = 'run';
