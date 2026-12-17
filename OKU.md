@@ -33,10 +33,25 @@ PSX paketleri lisansları yapay zekâ ile kullanımı yasakladığı için oyuna
 Evin dışında dolaşır, ara sıra bir pencerenin önünde durup içeri bakar. Oyunculara saldırmaz, onunla dövüşülmez.
 Model: `public/models/canavar.glb` (Karanlık projesi; temel model ve animasyonlar Quaternius CC0).
 
-## Hazır ama şimdilik kapalı özellikler
-Kodda duruyorlar ama oyunda görünmüyorlar. Açmak için `server.js` ve `public/game.js` dosyalarının ikisinde de `const EXTRAS = false;` satırını `true` yap.
+## 👑 Admin: Berkay
+Berkay'ı seçen kişi admindir. **P** tuşu (telefonda 👑 butonu) admin panelini açar.
+
+**Oyun özellikleri** herkes için geçerlidir ve oyun açılınca hepsi kapalıdır. Berkay panelden istediğini açar ya da kapatır, herkese "👑 Berkay: ... açıldı" yazar.
+- 🌲 **Bahçe + Uzun Adam:** ön kapı açılır. Kapatınca kapı kapanır, bahçedekiler eve döner.
+- ❄️ **Kartopu:** sadece bahçe de açıkken çalışır.
+- 🙈 **Saklambaç:** kapatınca devam eden oyun biter.
+- 🔦 **Gizli bodrum:** kapatınca bodrumdakiler mutfağa çıkar.
+
+Sunucu uyuyup yeniden açılınca (Render'da 15 dakika kimse girmezse) ayarlar sıfırlanır, hepsi yine kapalı başlar.
+
+**Admin güçleri** sadece Berkay'da çalışır:
+- 🕊️ **Uçma:** Boşluk yükselir, C alçalır. Telefonda Zıpla'ya basılı tut ya da ⬇ butonunu kullan. Uçan oyuncuyu Uzun Adam yakalayamaz. Havadayken hediye alınmaz.
+- 👻 **Duvardan geçme:** duvar ve eşyalardan geçersin. Bahçe kapalıyken de dışarı çıkabilirsin.
+- ⚡ **Süper hız:** 2 kat daha hızlı gidersin.
+
+### Özelliklerin ayrıntısı
 - **Bahçe:** salonun güney duvarındaki ön kapıdan çıkılır. Bahçede Uzun Adam dolaşır; yakınındaki oyuncuyu kovalar. Yürüyerek kaçılmaz, koşman lazım! Yakalarsa hediyeni düşürürsün ve eve geri dönersin. Eve girersen peşini bırakır.
 - **Kartopu (sadece bahçede):** **Q** ya da fare kilitliyken sol tık (telefonda ❄️). Kartopu yiyen 2 saniye yavaşlar ve taşıdığı hediyeyi düşürür.
 - **Gizli oda:** mutfakta buzdolabının yanında yerde bir kapak var. Üstüne gelip **E** (telefonda "Aç") ile bodruma inilir, merdivenden **E** ile çıkılır. Aşağıda 5 puanlık mor gizli hediye 💎 var; alındıktan 45 sn sonra yenisi çıkar.
 - **Saklambaç:** **H** ya da 🙈 Saklambaç düğmesi (en az 2 oyuncu). Rastgele biri ebe olur ve 15 saniye gözleri kapalı sayar, diğerleri saklanır. Yatağın altı, dolaplar, perde arkaları, kanepe, ağaç, kardan adam, çalılık ve bodrum saklanma yerleridir: yanına gidip **E** (telefonda "Saklan") ile saklanırsın, saklanınca görünmez olursun. Ebe yanına gelirse bulunursun. Herkes bulununca biter; ilk bulunan sonraki turda ebe olur. Düğmeye tekrar basan saklambacı bitirir. Saklambaç sırasında hediye toplanmaz.
-- **Uzun Adam (açıkken):** bahçede dolaşır, eve giremez. Bahçedeki oyuncuları kovalar ve yakalar; saklanmış oyuncuları görmez.
+- **Uzun Adam (bahçe açıkken):** bahçede dolaşır, eve giremez. Bahçedeki oyuncuları kovalar ve yakalar; saklanmış oyuncuları görmez.

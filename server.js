@@ -10,9 +10,10 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const THREE_DIR = path.join(__dirname, 'node_modules', 'three');
 const MAX_GIFTS = 9;
-// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum. Şimdilik KAPALI.
-// Açmak için burada VE public/game.js'te EXTRAS = true yap.
-const EXTRAS = false;
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: Berkay (admin) oyunda 👑 panelinden açar/kapatır.
+const ADMIN_CHAR = 3; // Berkay
+const feat = { yard: false, snow: false, hs: false, cellar: false }; // sunucu açılınca hepsi kapalı
+const FEAT_NAMES = { yard: '🌲 Bahçe', snow: '❄️ Kartopu', hs: '🙈 Saklambaç', cellar: '🔦 Gizli bodrum' };
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
@@ -43,17 +44,21 @@ const inYard = p => !inHouse(p) && !inBasement(p);
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const INSIDE_RESPAWN = [-1.5, 0, -2.5];   // canavar yakalayınca buraya döner
 const SEEKER_START = [-5.5, 0, -2.2];     // saklambaçta ebe burada sayar
+const CELLAR_EXIT = [8.6, 0, -4.3];       // bodrum kapanırsa içindekiler mutfağa çıkar
 
 // Hediyelerin çıkabileceği noktalar (ev içi + bahçe)
 const SPAWNS = [
   [-1.5, -5.8], [-8.5, 2], [-4, 5.8], [0.8, 4], [-1, -1.5], [-6.5, 1.2], [0.8, -3.5], [-8.8, 6],
   [4, -5.5], [8.5, -5.5], [6, -1], [3.5, -1.5], [9, -2.5],
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [3.4, 3.2],
-  // bahçe (canavarın dolaştığı yer!)
-  ...(EXTRAS ? [[-14.5, 12], [14.5, -12], [15.5, 6.5], [-15.5, -7], [3, 12.5], [7.5, -12], [-8, -12.5], [16.5, -2], [-3, -12.5], [-15.5, 0.5]] : []),
 ];
+// bahçe (canavarın dolaştığı yer!): sadece bahçe açıkken
+const YARD_SPAWNS = [[-14.5, 12], [14.5, -12], [15.5, 6.5], [-15.5, -7], [3, 12.5], [7.5, -12], [-8, -12.5], [16.5, -2], [-3, -12.5], [-15.5, 0.5]];
 const SECRET_SPOT = [2.6, 46.6]; // bodrumdaki gizli hediye
-const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri', 5: 'Lee Sin' };
+const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri', 5: 'Lee Sin', 6: 'Aga1', 7: 'Aga2', 8: 'Aga3' };
+// 🧪 Claude'un test karakterleri: güncellemeler Enes/Serenay/Berkay yerine bunlarla denenir
+const TEST_CHARS = [6, 7, 8];
+const START_POS = { 1: [-3, 0, 1], 2: [-3, 0, -1], 3: [-1.5, 0, 0], 6: [-5.5, 0, -0.8], 7: [-5.5, 0, 0.4], 8: [-6.2, 0, -0.2] };
 const FORM_OF = { 1: 5, 2: 4 }; // Enes -> Lee Sin, Serenay -> Ahri
 const COLORS = [0xd62828, 0x2a9d8f, 0x3a86ff, 0x8338ec, 0xff006e, 0xf77f00];
 
@@ -69,9 +74,9 @@ const HIDE_SPOTS = [
   { n: 'yatak odası perdesinin arkası', x: 6, z: 6.6 },
   { n: 'kanepenin arkası', x: -3, z: 4.1 },
   { n: 'yılbaşı ağacının arkası', x: -8.9, z: -6.0 },
-  { n: 'kardan adamın arkası', x: -14, z: 3 },
-  { n: 'çalılığın içi', x: 16, z: 2.5 },
-  { n: 'bodrumdaki fıçıların arkası', x: -3, z: 47.2 },
+  { n: 'kardan adamın arkası', x: -14, z: 3, a: 'yard' },
+  { n: 'çalılığın içi', x: 16, z: 2.5, a: 'yard' },
+  { n: 'bodrumdaki fıçıların arkası', x: -3, z: 47.2, a: 'cellar' },
 ];
 const HS_COUNT = 15000; // ebenin sayma süresi (ms)
 
@@ -86,9 +91,9 @@ let balls = [], nextBall = 1;
 const displayName = p => (p.form ? CHAR_NAMES[p.form] : p.name);
 const joinedPlayers = () => [...players.values()].filter(p => p.joined);
 
-function spawnGift() {
-  const free = SPAWNS.filter(s => !gifts.some(g => Math.hypot(g.p[0] - s[0], g.p[2] - s[1]) < 1));
-  const s = free[Math.floor(Math.random() * free.length)] || SPAWNS[0];
+function spawnGift(pool = feat.yard ? [...SPAWNS, ...YARD_SPAWNS] : SPAWNS) {
+  const free = pool.filter(s => !gifts.some(g => Math.hypot(g.p[0] - s[0], g.p[2] - s[1]) < 1));
+  const s = free[Math.floor(Math.random() * free.length)] || pool[0];
   const gold = Math.random() < 0.15;
   gifts.push({ id: nextGift++, p: [s[0] + (Math.random() - .5) * .6, 0, s[1] + (Math.random() - .5) * .6],
     color: gold ? 0xffd700 : COLORS[Math.floor(Math.random() * COLORS.length)], gold, value: gold ? 3 : 1 });
@@ -113,7 +118,7 @@ function tp(p, pos, fade) { p.p = pos.slice(); if (p.ws.readyState === 1) p.ws.s
 
 function snapshot() {
   const now = Date.now();
-  return { t: 'snap', hasChar3: true,
+  return { t: 'snap', hasChar3: true, feat,
     players: joinedPlayers().map(p => ({ id: p.id, name: p.name, char: p.char,
       p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false,
       score: p.score, form: p.form || 0, hidden: p.hidden })),
@@ -132,6 +137,31 @@ function startHs(by) {
   for (const p of js) p.hidden = -1;
   tp(seeker, SEEKER_START, true);
   broadcast({ t: 'fx', kind: 'hs', text: `🙈 Saklambaç başladı! Ebe: ${displayName(seeker)}. ${HS_COUNT / 1000} saniye içinde saklanın!` });
+}
+// 👑 Admin bir özelliği açar/kapatır
+function setFeature(k, on, by) {
+  if (feat[k] === on) return;
+  feat[k] = on;
+  const js = joinedPlayers();
+  if (k === 'yard') {
+    if (on) { // birkaç hediye hemen bahçeye çıksın
+      for (let i = 0; i < 3; i++) { const j = gifts.findIndex(g => !g.secret); if (j >= 0) gifts.splice(j, 1); spawnGift(YARD_SPAWNS); }
+    } else { // bahçedekiler eve döner, bahçedeki hediyeler eve taşınır
+      for (const p of js) if (inYard(p.p)) { p.hidden = -1; tp(p, INSIDE_RESPAWN, true); }
+      gifts = gifts.filter(g => g.secret || !inYard(g.p)); balls = [];
+      monster.chase = null; backToPath(); topUpGifts();
+    }
+  }
+  if (k === 'snow' && !on) balls = [];
+  if (k === 'hs' && !on && hs) endHs('🙈 Saklambaç kapatıldı.');
+  if (k === 'cellar') {
+    if (on) secretAt = 0;
+    else {
+      gifts = gifts.filter(g => !g.secret);
+      for (const p of js) if (inBasement(p.p)) { p.hidden = -1; tp(p, CELLAR_EXIT, true); }
+    }
+  }
+  broadcast({ t: 'fx', kind: 'feat', k, on, text: `👑 ${displayName(by)}: ${FEAT_NAMES[k]} ${on ? 'açıldı' : 'kapandı'}` });
 }
 function endHs(text, next) {
   hs = null; nextSeeker = next ?? null;
@@ -172,17 +202,16 @@ wss.on('connection', ws => {
     const now = Date.now();
     if (m.t === 'join') {
       const c = Number(m.char);
-      if (![1, 2, 3].includes(c)) return; // Ahri (4) seçilmez, Serenay dönüşür
+      if (![1, 2, 3, ...TEST_CHARS].includes(c)) return; // Ahri (4) ve Lee Sin (5) seçilmez, dönüşümle gelir
       if ([...players.values()].some(p => p.joined && p.char === c && p !== me))
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
       me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.hidden = -1; me.joined = true;
-      const start = [[-3, 0, 1], [-3, 0, -1], [-1.5, 0, 0]][c - 1];
-      me.p = start.slice();
+      me.p = START_POS[c].slice();
       ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p }));
       topUpGifts();
       broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
     } else if (!me.joined) return;
-    else if (!EXTRAS && ['snow', 'hs_start', 'hs_stop', 'hide', 'unhide'].includes(m.t)) return; // kapalı özellikler
+    else if ((m.t === 'snow' && !(feat.snow && feat.yard)) || (['hs_start', 'hide'].includes(m.t) && !feat.hs)) return; // kapalı özellikler
     else if (m.t === 'state') {
       if (me.hidden >= 0) return; // saklanan oyuncu yerinden kıpırdamaz
       if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite)) me.p = m.p.map(Number);
@@ -224,6 +253,11 @@ wss.on('connection', ws => {
           broadcast({ t: 'fx', kind: 'stun', id: o.id, by: me.id });
         }
       }
+    } else if (m.t === 'feature') {
+      // 👑 sadece Berkay (admin) özellikleri açıp kapatabilir
+      if (me.char !== ADMIN_CHAR || !Object.prototype.hasOwnProperty.call(feat, m.k) || now - (me.lastFeat || 0) < 250) return;
+      me.lastFeat = now;
+      setFeature(m.k, !!m.on, me);
     } else if (m.t === 'snow') {
       // kartopu: sadece bahçede, saniyede ~1 tane
       if (!inYard(me.p) || me.hidden >= 0 || now - me.lastSnow < 700) return;
@@ -243,7 +277,7 @@ wss.on('connection', ws => {
     } else if (m.t === 'hide') {
       const s = HIDE_SPOTS[m.i];
       if (!hs || !s || me.id === hs.seeker || hs.found.includes(me.id) || me.hidden >= 0) return;
-      if (dist2(me.p, [s.x, 0, s.z]) > 2.2) return;
+      if ((s.a && !feat[s.a]) || dist2(me.p, [s.x, 0, s.z]) > 2.2) return;
       dropGift(me);
       me.hidden = m.i; tp(me, [s.x, 0, s.z]);
     } else if (m.t === 'unhide') {
@@ -315,10 +349,10 @@ function backToPath() {
 function monsterStep(dt) {
   const m = monster, now = Date.now();
   // Bahçedeki (saklanmamış) en yakın oyuncuyu görürse kovalar
-  if (EXTRAS && !m.chase && now > m.cool) {
+  if (feat.yard && !m.chase && now > m.cool) {
     let best = null, bd = SEE_R;
     for (const p of players.values()) {
-      if (!p.joined || p.hidden >= 0 || !inYard(p.p)) continue;
+      if (!p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5) continue; // uçanı yakalayamaz
       const d = Math.hypot(p.p[0] - m.x, p.p[2] - m.z);
       if (d < bd) { bd = d; best = p; }
     }
@@ -326,7 +360,7 @@ function monsterStep(dt) {
   }
   if (m.chase) {
     const p = players.get(m.chase);
-    if (!p || !p.joined || p.hidden >= 0 || !inYard(p.p) || Math.hypot(p.p[0] - m.x, p.p[2] - m.z) > SEE_R + 5) {
+    if (!feat.yard || !p || !p.joined || p.hidden >= 0 || !inYard(p.p) || (p.p[1] || 0) > 1.5 || Math.hypot(p.p[0] - m.x, p.p[2] - m.z) > SEE_R + 5) {
       m.chase = null; m.cool = now + 3000; backToPath(); return;
     }
     m.anim = 'run';
@@ -366,7 +400,7 @@ setInterval(() => {
   monsterStep(dt);
   for (let k = 0; k < 4; k++) ballsStep(dt / 4);
   hsStep(now);
-  if (EXTRAS) secretCheck(now);
+  if (feat.cellar) secretCheck(now);
   broadcast(snapshot());
 }, 66);
 

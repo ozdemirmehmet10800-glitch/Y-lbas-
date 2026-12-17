@@ -17,10 +17,11 @@ const CHARS = {
   5: { name: 'Lee Sin', icon: '🥋', dat: "Lee Sin'e", file: '/models/karakter5.glb', special: 'Sıçrayış' },
 };
 const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
-// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum. Şimdilik KAPALI.
-// Açmak için burada VE server.js'te EXTRAS = true yap.
-const EXTRAS = false;
-if (EXTRAS) document.body.classList.add('extras');
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: Berkay (admin) 👑 panelinden açar/kapatır.
+// Açık/kapalı bilgisi sunucudan gelir (snapshot.feat).
+const feat = { yard: false, snow: false, hs: false, cellar: false };
+const ADMIN_CHAR = 3; // Berkay
+const FLY_V = 5, FLY_MAX = 25; // admin uçuşu: dikey hız, en fazla yükseklik
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
 
@@ -126,7 +127,7 @@ function wallZ(z1, z2, x, m, gaps = []) { // z ekseni boyunca duvar (gap = kapı
   }
 }
 wallX(-10, 10, -7, wallMat, [[-1, 1], [6, 8]]);           // kuzey
-wallX(-10, 10, 7, wallMat, [[-7, -5], [-1, 1, EXTRAS ? 'door' : ''], [5, 7]]);   // güney (EXTRAS açıksa ortada bahçeye açılan ön kapı)
+wallX(-10, 10, 7, wallMat, [[-7, -5], [-1, 1, 'door'], [5, 7]]);   // güney (ortada ön kapı: bahçe açıkken açılır)
 wallZ(-7, 7, -10, wallMat, [[-2, 2, 'win']]);             // batı
 wallZ(-7, 7, 10, wallMat, [[-4, -2, 'win'], [2.5, 4.5, 'win']]); // doğu
 wallZ(-7, 7, 2, wallMat2, [[-4.6, -3, 'door'], [2.4, 4, 'door']]); // salon | mutfak+yatak odası
@@ -231,7 +232,6 @@ prop('Prop_Living_Room_TV_Stand', -3, 6.4, { r: PI, maxZ: S });
 prop('Prop_Living_Room_TV', -3, 6.5, { r: PI, y: 0.7, collide: false, maxZ: S - 0.25 });
 prop('Prop_Curtains_Double', W, 0, { r: PI / 2, minX: W, collide: false });
 prop('Prop_Curtains_Double', -6, S, { r: PI, maxZ: S, collide: false });
-if (!EXTRAS) prop('Prop_Curtains_Double', 0, S, { r: PI, maxZ: S, collide: false });
 prop('Prop_Misc_Picture_Square_Large', W, 4.5, { r: PI / 2, y: 1.0, minX: W, collide: false });
 prop('Prop_Misc_Picture_Landscape', -6, N, { y: 1.2, minZ: N, collide: false });
 
@@ -313,7 +313,7 @@ for (const [name, x, z, h] of [['Rock_Medium_1', -12, -12.8, 1.1], ['Rock_Medium
 }
 
 // --- Çit (bahçe sınırı)
-if (EXTRAS) {
+{
   const fenceM = mat(0x6b4a2b), capM = mat(0xf4f8ff, { roughness: 1 });
   const posts = [];
   for (let x = -YARD_X; x <= YARD_X + 0.01; x += 2) posts.push([x, -YARD_Z], [x, YARD_Z]);
@@ -329,11 +329,14 @@ if (EXTRAS) {
   }
 }
 
-// --- Ön kapı (güney duvar, x -1..1): açık iki kanat, paspas ve veranda lambası
-if (EXTRAS) {
+// --- Ön kapı (güney duvar, x -1..1): iki kanat (bahçe açıkken açılır), paspas ve veranda lambası
+const doorLeaves = [], doorCol = [-1, 6.9, 1, 7.1]; colliders.push(doorCol); // kapalı kapı geçirmez
+let doorOpen = false;
+function setDoor(open) { doorOpen = open; doorCol.splice(0, 4, ...(open ? [1e4, 1e4, 1e4, 1e4] : [-1, 6.9, 1, 7.1])); }
+{
   const doorM = mat(0x7a1f1f, { roughness: 0.6 });
   for (const s of [-1, 1]) {
-    const leaf = new THREE.Group(); leaf.position.set(s * 1, 0, 7.1); leaf.rotation.y = s * -1.75; scene.add(leaf);
+    const leaf = new THREE.Group(); leaf.position.set(s * 1, 0, 7.1); leaf.userData.s = s; scene.add(leaf); doorLeaves.push(leaf);
     const d = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.2, 0.06), doorM); d.position.set(-s * 0.48, 1.1, 0); d.castShadow = true; leaf.add(d);
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04), mat(0xffd166, { metalness: 0.8, roughness: 0.3 })); knob.position.set(-s * 0.85, 1.05, 0.06); leaf.add(knob);
   }
@@ -344,8 +347,9 @@ if (EXTRAS) {
 }
 
 // --- Gizli bodrum: mutfakta yerde bir kapak, aşağıda taş bir oda (uzakta kurulu, merdivenle ışınlanılır)
-if (EXTRAS) {
-  const hatch = new THREE.Group(); hatch.position.copy(TRAPDOOR); scene.add(hatch);
+const cellarHatch = new THREE.Group(); // kapak sadece bodrum açıkken görünür
+{
+  const hatch = cellarHatch; hatch.position.copy(TRAPDOOR); hatch.visible = false; scene.add(hatch);
   const hm = mat(0x9a8f80, { roughness: 0.9 });
   const lid = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.025, 0.9), hm); lid.position.y = 0.022; lid.receiveShadow = true; hatch.add(lid);
   for (const z of [-0.3, 0.3]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.04), mat(0x6f655a)); p.position.set(0, 0.03, z); hatch.add(p); }
@@ -670,7 +674,7 @@ function updateBalls(dt) {
 let cidN = 0, lastThrow = 0;
 function canAct() { return joined && me && !me.hidden && me.avatar.stunT <= 0 && !(hsState && hsState.phase === 'count' && hsState.seeker === myId); }
 function throwSnow() {
-  if (!EXTRAS || !canAct() || !inYardP(me.pos) || performance.now() - lastThrow < 750) return;
+  if (!feat.snow || !feat.yard || !canAct() || !inYardP(me.pos) || performance.now() - lastThrow < 750) return;
   lastThrow = performance.now();
   const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); // kameranın baktığı yön
   me.r = Math.atan2(f.x, f.z);
@@ -685,11 +689,11 @@ function throwSnow() {
 // ---------------------------- Etkileşim (E tuşu / telefonda bağlam butonu) ----------------------------
 function nearestSpot() {
   let best = -1, bd = 1.8;
-  SPOTS.forEach((s, i) => { const d = Math.hypot(s.x - me.pos.x, s.z - me.pos.z); if (d < bd) { bd = d; best = i; } });
+  SPOTS.forEach((s, i) => { if (s.a && !feat[s.a]) return; const d = Math.hypot(s.x - me.pos.x, s.z - me.pos.z); if (d < bd) { bd = d; best = i; } });
   return best;
 }
 function interaction() {
-  if (!EXTRAS || !joined || !me) return null;
+  if (!joined || !me) return null;
   const counting = hsState && hsState.phase === 'count' && hsState.seeker === myId;
   if (counting) return null;
   if (me.hidden) return { btn: 'Çık', text: `🤫 Saklandın: ${SPOTS[me.hidden - 1]?.n || ''}`, key: 'çıkmak için', act: () => { me.hidden = 0; me.hideReq = performance.now(); send({ t: 'unhide' }); } };
@@ -697,11 +701,11 @@ function interaction() {
     const i = nearestSpot();
     if (i >= 0) return { btn: 'Saklan', text: `Saklan: ${SPOTS[i].n}`, act: () => { me.hidden = i + 1; me.hideReq = performance.now(); send({ t: 'hide', i }); } };
   }
-  if (Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
+  if (feat.cellar && me.pos.y < 0.5 && Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
     return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true) };
-  if (inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
+  if (feat.yard && feat.snow && inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
   return null;
 }
 let curAct = null, promptKey = '';
@@ -716,7 +720,7 @@ function updatePrompt() {
   else pr.style.display = 'none';
 }
 function doAct() { if (curAct && curAct.btn !== '❄️') curAct.act(); }
-function toggleHs() { if (EXTRAS && joined) send({ t: hsState ? 'hs_stop' : 'hs_start' }); }
+function toggleHs() { if (feat.hs && joined) send({ t: hsState ? 'hs_stop' : 'hs_start' }); }
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
 
 ws.onmessage = e => {
@@ -764,11 +768,21 @@ function startLocal(char, p) {
   setTimeout(() => { loadChar(4); loadChar(5); }, 2500); // dönüşüm modellerini önceden yükle (dönüşüm anında olsun)
   const f = FORM_OF[char];
   if (f) { document.body.classList.add('canform'); $('btnForm').textContent = CHARS[f].icon; setTimeout(() => feed(`${CHARS[f].icon} T tuşuyla ${CHARS[f].dat} dönüşebilirsin!`), 1500); }
+  if (char === ADMIN_CHAR) { document.body.classList.add('admin'); setTimeout(() => feed(TOUCH ? '👑 Adminsin! 👑 butonuyla admin panelini aç.' : '👑 Adminsin! P tuşuyla admin panelini aç.'), 2500); }
   lockPointer();
 }
 
+function applyFeat(f) {
+  let changed = false;
+  for (const k in feat) if (feat[k] !== !!f[k]) { feat[k] = !!f[k]; changed = true; document.body.classList.toggle('f-' + k, feat[k]); }
+  if (!changed) return;
+  setDoor(feat.yard); cellarHatch.visible = feat.cellar;
+  document.querySelectorAll('#admin [data-feat]').forEach(b => b.classList.toggle('on', feat[b.dataset.feat]));
+  promptKey = ''; // istem yenilensin
+}
 function onSnap(s) {
   lastSnap = s;
+  if (s.feat) applyFeat(s.feat);
   if (!joined) { renderCards(); return; }
   syncGifts(s.gifts);
   const wasHs = hsState;
@@ -812,7 +826,7 @@ function onSnap(s) {
     $('blindN').textContent = hsState.left;
   } else {
     $('blind').classList.remove('on');
-    st = me.carrying ? '🎁 Hediyeyi <b>yılbaşı ağacının</b> altına götür! (salonun köşesi)' : (EXTRAS ? 'Evde ve bahçede hediye bul, üstüne yürü!' : 'Evde dolaşıp bir hediye bul ve üstüne yürü!');
+    st = me.carrying ? '🎁 Hediyeyi <b>yılbaşı ağacının</b> altına götür! (salonun köşesi)' : (feat.yard ? 'Evde ve bahçede hediye bul, üstüne yürü!' : 'Evde dolaşıp bir hediye bul ve üstüne yürü!');
   }
   $('status').innerHTML = st;
   $('hsBtn').textContent = hsState ? '⏹ Saklambacı bitir' : '🙈 Saklambaç';
@@ -857,6 +871,8 @@ function onFx(m) {
     poof(new THREE.Vector3(...m.p), { n: 24, y: 0, speed: 1.2, color: 0xffffff, size: 0.09, add: false });
     if (m.id === myId) { me.slowT = 2; big('❄️ Kartopu yedin!'); beep(200, 0.15, 'triangle'); }
     else if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine'); }
+  } else if (m.kind === 'feat') {
+    feed(m.text); beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
     feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
     beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1);
@@ -930,6 +946,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyE' && !e.repeat) doAct();
   if (e.code === 'KeyQ') throwSnow();
   if (e.code === 'KeyH' && !e.repeat) toggleHs();
+  if (e.code === 'KeyP' && !e.repeat) toggleAdmin();
+  if (e.code === 'Escape') toggleAdmin(false);
   if (e.code === 'Space') { e.preventDefault(); jump(); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
@@ -948,8 +966,8 @@ addEventListener('mousemove', e => {
   }
 });
 
-function collide(p) {
-  for (const [x1, z1, x2, z2] of colliders) {
+function collide(p, ghost) {
+  if (!ghost) for (const [x1, z1, x2, z2] of colliders) {
     const cx = THREE.MathUtils.clamp(p.x, x1, x2), cz = THREE.MathUtils.clamp(p.z, z1, z2);
     const dx = p.x - cx, dz = p.z - cz, d2 = dx * dx + dz * dz;
     if (d2 < RADIUS * RADIUS) {
@@ -961,7 +979,7 @@ function collide(p) {
     }
   }
   if (inBasementP(p)) { p.x = THREE.MathUtils.clamp(p.x, BASE.x1 + RADIUS, BASE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, BASE.z1 + RADIUS, BASE.z2 - RADIUS); }
-  else if (!EXTRAS) { p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS); } // sadece ev
+  else if (!feat.yard && !ghost) { p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS); } // sadece ev
   else { p.x = THREE.MathUtils.clamp(p.x, -YARD_X + 0.4 + RADIUS, YARD_X - 0.4 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -YARD_Z + 0.4 + RADIUS, YARD_Z - 0.4 - RADIUS); }
 }
 
@@ -973,14 +991,44 @@ function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <=
 $('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
 function transform() { if (joined && FORM_OF[myChar] && me.avatar.specialT <= 0) send({ t: 'transform' }); }
 $('btnForm').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); transform(); }, { passive: false });
-function jump() { if (joined && me.pos.y <= 0.001 && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; beep(520, 0.08, 'sine'); } }
-$('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); jump(); }, { passive: false });
+function jump() { if (joined && !me.fly && me.pos.y <= 0.001 && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; beep(520, 0.08, 'sine'); } }
+$('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); hold.up = true; jump(); }, { passive: false });
+$('btnJump').addEventListener('touchend', () => hold.up = false);
+$('btnDown').addEventListener('touchstart', e => { e.preventDefault(); hold.down = true; }, { passive: false });
+$('btnDown').addEventListener('touchend', () => hold.down = false);
+
+// ---------------------------- 👑 Admin paneli (sadece Berkay) ----------------------------
+const hold = { up: false, down: false }; // telefonda uçarken yüksel / alçal
+const POW_NAMES = { fly: '🕊️ Uçma', ghost: '👻 Duvardan geçme', fast: '⚡ Süper hız' };
+const isAdmin = () => joined && myChar === ADMIN_CHAR;
+function toggleAdmin(open = $('admin').classList.contains('hidden')) {
+  if (!isAdmin() && open) return;
+  $('admin').classList.toggle('hidden', !open);
+  if (open) { if (document.pointerLockElement) document.exitPointerLock(); for (const k in keys) keys[k] = false; }
+}
+function setPower(k, on) {
+  if (!isAdmin()) return;
+  me[k] = on;
+  $('admin').querySelector(`[data-pow="${k}"]`).classList.toggle('on', on);
+  document.body.classList.toggle('flying', !!me.fly);
+  if (k === 'fly') { me.vy = 0; hold.up = hold.down = false; }
+  feed(`👑 ${POW_NAMES[k]} ${on ? 'açık' : 'kapalı'}`);
+}
+$('adminBtn').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); toggleAdmin(); }, { passive: false });
+$('adminBtn').addEventListener('click', e => { e.stopPropagation(); toggleAdmin(); });
+$('admin').addEventListener('click', e => {
+  e.stopPropagation();
+  const b = e.target.closest('button'); if (!b || !isAdmin()) return;
+  if (b.dataset.feat) send({ t: 'feature', k: b.dataset.feat, on: !feat[b.dataset.feat] });
+  else if (b.dataset.pow) setPower(b.dataset.pow, !me[b.dataset.pow]);
+  else if (b.id === 'adminClose') toggleAdmin(false);
+});
 $('btnRun').addEventListener('touchstart', e => { e.preventDefault(); runOn = !runOn; $('btnRun').classList.toggle('on', runOn); }, { passive: false });
 const R = 55; // joystick yarıçapı (px)
 addEventListener('touchstart', e => {
   if (!joined) return;
   for (const t of e.changedTouches) {
-    if (t.target.closest('button, input, #chat')) continue;
+    if (t.target.closest('button, input, #chat, #admin')) continue;
     if (t.clientX < innerWidth * 0.45 && joy.id === null) {
       joy.id = t.identifier; joy.cx = t.clientX; joy.cy = t.clientY; joy.x = joy.y = 0;
       joyBase.style.left = (t.clientX - R) + 'px'; joyBase.style.top = (t.clientY - R) + 'px'; joyBase.classList.add('active');
@@ -1031,6 +1079,7 @@ function tick() {
     if (snowPos[i * 3 + 1] < 0) { snowSpot(i); snowPos[i * 3 + 1] = 15; }
   }
   snowGeo.attributes.position.needsUpdate = true;
+  doorLeaves.forEach(l => { const tr = doorOpen ? l.userData.s * -1.75 : 0; l.rotation.y += (tr - l.rotation.y) * Math.min(1, dt * 5); });
   ring.material.opacity = me?.carrying ? 0.5 + Math.sin(t * 6) * 0.35 : 0.25;
 
   if (joined && me) {
@@ -1051,15 +1100,18 @@ function tick() {
       // kameraya göre yön
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const wx = mx * cos + mz * sin, wz = -mx * sin + mz * cos;
-      const sp = (running ? RUN : WALK) * (me.slowT > 0 ? 0.5 : 1); // kartopu yiyen yavaşlar
+      const sp = (running ? RUN : WALK) * (me.slowT > 0 ? 0.5 : 1) * (me.fast ? 2.2 : 1); // kartopu yiyen yavaşlar, admin süper hızlı
       me.pos.x += wx * sp * dt; me.pos.z += wz * sp * dt;
       const targetR = Math.atan2(wx, wz);
       let dr = targetR - me.r; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); me.r += dr * Math.min(1, dt * 12);
       anim = running ? 'run' : 'walk';
     }
-    collide(me.pos);
+    collide(me.pos, me.ghost);
     // Zıplama / yerçekimi
-    me.vy -= GRAVITY * dt; me.pos.y += me.vy * dt;
+    if (me.fly) { // 👑 uçma: Boşluk yüksel, C alçal
+      const v = ((keys.Space || hold.up) ? 1 : 0) - ((keys.KeyC || hold.down) ? 1 : 0);
+      me.vy = 0; me.pos.y = THREE.MathUtils.clamp(me.pos.y + v * FLY_V * dt, 0, FLY_MAX);
+    } else { me.vy -= GRAVITY * dt; me.pos.y += me.vy * dt; }
     if (me.pos.y <= 0) { me.pos.y = 0; me.vy = 0; }
     if (av.specialT > 0) anim = 'special';
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
@@ -1071,7 +1123,7 @@ function tick() {
 
     // Hediye toplama & teslim (saklambaçta kapalı)
     pickT -= dt;
-    if (pickT <= 0 && !hsState && !me.hidden) {
+    if (pickT <= 0 && !hsState && !me.hidden && me.pos.y < 1.2) {
       if (!me.carrying) {
         for (const [id, m] of giftMeshes) if (Math.hypot(m.position.x - me.pos.x, m.position.z - me.pos.z) < 0.9) { send({ t: 'pickup', id }); pickT = 0.3; break; }
       } else if (Math.hypot(me.pos.x - TREE.x, me.pos.z - TREE.z) < 2.45) { send({ t: 'deliver' }); pickT = 0.3; }
@@ -1116,4 +1168,4 @@ function tick() {
 }
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
-if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, collide, interaction, throwSnow, balls, remotes, get me() { return me; }, get hs() { return hsState; } };
+if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, collide, interaction, throwSnow, balls, remotes, get me() { return me; }, get hs() { return hsState; }, get feat() { return feat; }, setPower, toggleAdmin };
