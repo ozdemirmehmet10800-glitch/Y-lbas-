@@ -41,7 +41,11 @@ const wss = new WebSocketServer({ server });
 // Ev: x -10..10, z -7..7. Bahçe: çitle çevrili x -18..18, z -15..15. Gizli bodrum: z 42..48 (uzakta, merdivenle gidilir)
 const inHouse = p => p[0] > -10.2 && p[0] < 10.2 && p[2] > -7.2 && p[2] < 7.2;
 const inBasement = p => p[2] > 38;
-const inYard = p => !inHouse(p) && !inBasement(p);
+const inCafe = p => p[2] < -60; // ☕ kafe: uzakta kurulu, salondaki kafe kapısından ışınlanılır
+const inYard = p => !inHouse(p) && !inBasement(p) && !inCafe(p);
+const COUNTER_Z = -77.6;          // kafe tezgâhının önü
+const COFFEES = { tk: 'Türk kahvesi', latte: 'Latte', amer: 'Americano' };
+const SIPS = 3;                   // bir kahve 3 yudum
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const INSIDE_RESPAWN = [-1.5, 0, -2.5];   // canavar yakalayınca buraya döner
 const SEEKER_START = [-5.5, 0, -2.2];     // saklambaçta ebe burada sayar
@@ -123,7 +127,7 @@ function snapshot() {
   return { t: 'snap', hasChar3: true, feat,
     players: joinedPlayers().map(p => ({ id: p.id, name: p.name, char: p.char,
       p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false,
-      score: p.score, form: p.form || 0, hidden: p.hidden })),
+      score: p.score, form: p.form || 0, hidden: p.hidden, cup: p.cup || null, sips: p.sips || 0 })),
     gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold, secret: !!g.secret })),
     monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim },
     hs: hs && { seeker: hs.seeker, phase: hs.phase, left: Math.max(0, Math.ceil((hs.countEnd - now) / 1000)), found: hs.found } };
@@ -250,6 +254,18 @@ wss.on('connection', ws => {
       if (me.char !== LOOK_CHAR || ![0, 1, 2, 3, 4, 5].includes(f) || f === me.form || now - me.lastForm < 400) return;
       me.lastForm = now; me.form = f;
       broadcast({ t: 'fx', kind: 'transform', test: true, id: me.id, name: me.name, char: me.char, form: me.form });
+    } else if (m.t === 'coffee') {
+      // ☕ kafede tezgâhtan kahve al
+      if (!Object.prototype.hasOwnProperty.call(COFFEES, m.k) || me.cup || !inCafe(me.p) || Math.abs(me.p[2] - COUNTER_Z) > 1.6) return;
+      me.cup = m.k; me.sips = 0;
+      broadcast({ t: 'fx', kind: 'coffee', id: me.id, k: m.k, text: `☕ ${displayName(me)} ${COFFEES[m.k]} aldı` });
+    } else if (m.t === 'sip') {
+      // bir yudum: herkes içme hareketini görür; 3. yudumda bardak biter
+      if (!me.cup || me.hidden >= 0 || now - (me.lastSip || 0) < 2000) return;
+      me.lastSip = now; me.sips = (me.sips || 0) + 1;
+      const last = me.sips >= SIPS;
+      broadcast({ t: 'fx', kind: 'sip', id: me.id, last });
+      if (last) { me.cup = null; me.sips = 0; }
     } else if (m.t === 'special') {
       if (now - me.lastSpecial < 4000 || me.hidden >= 0) return;
       me.lastSpecial = now;

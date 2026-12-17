@@ -67,7 +67,14 @@ const hemi = scene.children.find(o => o.isHemisphereLight);
 // Dünya bölgeleri (sunucuda da aynı): ev, bahçe (çitle çevrili), gizli bodrum (uzakta, merdivenle gidilir)
 const inHouseP = p => p.x > -10.2 && p.x < 10.2 && p.z > -7.2 && p.z < 7.2;
 const inBasementP = p => p.z > 38;
-const inYardP = p => !inHouseP(p) && !inBasementP(p);
+const inCafeP = p => p.z < -60;                           // ☕ kafe (uzakta, salondaki kafe kapısından ışınlanılır)
+const inYardP = p => !inHouseP(p) && !inBasementP(p) && !inCafeP(p);
+const CAFE = { x1: -6, x2: 6, z1: -79, z2: -70 };        // kafe odası
+const CAFE_DOOR = new THREE.Vector3(-9.9, 0, 3.0);         // salonun batı duvarındaki kafe kapısı
+const CAFE_SPAWN = new THREE.Vector3(0, 0, CAFE.z2 - 1.8), CAFE_EXIT = new THREE.Vector3(0, 0, CAFE.z2 - 0.5);
+const COUNTER_Z = CAFE.z1 + 1.4;                           // tezgâhın önü
+const COFFEES = { tk: { name: 'Türk kahvesi', x: -2 }, latte: { name: 'Latte', x: 0 }, amer: { name: 'Americano', x: 2 } };
+const SIPS = 3, SIP_DUR = 2.0;                             // bir kahve 3 yudum, bir yudum 2 sn
 const YARD_X = 18, YARD_Z = 15;                         // çit
 const BASE = { x1: -4, x2: 4, z1: 42, z2: 48 };          // bodrum odası
 const TRAPDOOR = new THREE.Vector3(9.0, 0, -5.3);         // mutfaktaki gizli kapak
@@ -432,6 +439,90 @@ const cellarHatch = new THREE.Group(); // kapak sadece bodrum açıkken görün�
   glow.rotation.x = -Math.PI / 2; glow.position.set(SECRET_SPOT.x, 0.02, SECRET_SPOT.z); scene.add(glow);
 }
 
+// --- ☕ Kafe: salonun batı duvarında bir kapı; içerisi uzakta kurulu sıcak bir oda (kapıdan ışınlanılır)
+function signTex(text, { w = 512, h = 128, bg = '#3b2416', fg = '#ffe3b3', px = 60 } = {}) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h); g.strokeStyle = fg; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
+  g.fillStyle = fg; g.font = `bold ${px}px "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lines = text.split('\n');
+  lines.forEach((l, i) => g.fillText(l, w / 2, h / 2 + (i - (lines.length - 1) / 2) * px * 1.25));
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const signMesh = (text, w, h, o) => new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: signTex(text, o) }));
+function wallDoor(x, z, ry, label) { // duvara yaslı kapı: açılmaz, yanına gelip E ile geçilir
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  const part = (w, h, d, m, px, py, pz) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(px, py, pz); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const frameM = mat(0x4a2c18), leafM = mat(0x8b5a2b, { roughness: 0.6 }), panelM = mat(0x76491f, { roughness: 0.6 });
+  part(1.0, 2.1, 0.05, leafM, 0, 1.05, 0.03);
+  part(0.08, 2.2, 0.08, frameM, -0.54, 1.1, 0.04); part(0.08, 2.2, 0.08, frameM, 0.54, 1.1, 0.04); part(1.16, 0.08, 0.08, frameM, 0, 2.18, 0.04);
+  part(0.72, 0.62, 0.02, panelM, 0, 0.58, 0.065); part(0.72, 0.8, 0.02, panelM, 0, 1.5, 0.065);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 8), mat(0xffd166, { metalness: 0.8, roughness: 0.3 })); knob.position.set(0.37, 1.02, 0.1); g.add(knob);
+  const s = signMesh(label, 0.95, 0.24); s.position.set(0, 2.42, 0.06); g.add(s);
+  return g;
+}
+wallDoor(CAFE_DOOR.x, CAFE_DOOR.z, Math.PI / 2, '☕ KAFE');
+const cafeLights = [];
+{
+  const { x1, x2, z1, z2 } = CAFE, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, w = x2 - x1, d = z2 - z1, h = 3;
+  floor(x1, z1, x2, z2, floorTex('#7b5236', '#6a4630'), 1.5);
+  const wallC = mat(0xead2ad), woodM = mat(0x5e3a22, { roughness: 0.7 });
+  camBlockers.push(box(w + 0.4, h, 0.2, 0, cx, h / 2, z1 - 0.1, { m: wallC }), box(w + 0.4, h, 0.2, 0, cx, h / 2, z2 + 0.1, { m: wallC }),
+    box(0.2, h, d, 0, x1 - 0.1, h / 2, cz, { m: wallC }), box(0.2, h, d, 0, x2 + 0.1, h / 2, cz, { m: wallC }),
+    box(w + 0.4, 0.2, d + 0.4, 0, cx, h + 0.1, cz, { m: mat(0xf4e6d0), collide: false }));
+  for (const [bw, bd, bx, bz] of [[w, 0.04, cx, z1 + 0.02], [w, 0.04, cx, z2 - 0.02], [0.04, d, x1 + 0.02, cz], [0.04, d, x2 - 0.02, cz]])
+    box(bw, 1.0, bd, 0, bx, 0.5, bz, { m: woodM, collide: false, shadow: false }); // duvar dibinde ahşap lambri
+  wallDoor(0, z2, Math.PI, '🚪 EVE DÖN');
+  // tezgâh: ahşap gövde, mermer üst, önünde kahve adları
+  const tz = z1 + 0.55;
+  box(7, 1.0, 0.8, 0, 0, 0.5, tz, { m: woodM });
+  box(7.1, 0.06, 0.9, 0, 0, 1.03, tz, { m: mat(0xf2efe9, { roughness: 0.25 }), collide: false });
+  // espresso makinesi, cezve, karton bardaklar
+  const steel = mat(0xc9ced6, { metalness: 0.8, roughness: 0.25 });
+  box(0.75, 0.5, 0.45, 0, 0, 1.31, z1 + 0.3, { m: steel, collide: false });
+  box(0.75, 0.08, 0.45, 0, 0, 1.6, z1 + 0.3, { m: mat(0x2b2b2b), collide: false });
+  for (const sx of [-0.18, 0.18]) box(0.08, 0.1, 0.08, 0, sx, 1.16, z1 + 0.58, { m: mat(0x333333), collide: false, shadow: false });
+  const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.12), new THREE.MeshStandardMaterial({ color: 0x113322, emissive: 0x33ff99, emissiveIntensity: 0.8 }));
+  disp.position.set(0, 1.42, z1 + 0.53); scene.add(disp);
+  const cezve = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 16), mat(0xb8733d, { metalness: 0.7, roughness: 0.35 }));
+  cezve.position.set(-2.4, 1.14, z1 + 0.3); scene.add(cezve);
+  const sap = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.02, 0.03), mat(0x3b2314)); sap.position.set(-2.2, 1.18, z1 + 0.3); sap.rotation.z = 0.3; scene.add(sap);
+  for (let i = 0; i < 3; i++) { const c = makeCup('amer'); c.position.set(2.45, 1.06 + i * 0.16, z1 + 0.3); scene.add(c); }
+  for (const [k, c] of Object.entries(COFFEES)) { // örnek bardak + isim levhası
+    const cup = makeCup(k); cup.scale.setScalar(1.6); cup.position.set(c.x, 1.06, z1 + 0.85); scene.add(cup);
+    const s = signMesh(c.name, 0.8, 0.2, { px: 52 }); s.position.set(c.x, 0.78, tz + 0.41); scene.add(s);
+  }
+  const menu = signMesh('☕ KAFE MENÜ\nTürk kahvesi · Latte · Americano', 3.4, 1.0, { w: 1024, h: 300, bg: '#1f2d24', fg: '#f4f1de', px: 66 });
+  menu.position.set(0, 2.25, z1 + 0.02); scene.add(menu);
+  // yılbaşı ışıkları (arka duvar)
+  const bulbG = new THREE.SphereGeometry(0.05, 8, 6);
+  for (let i = 0; i < 17; i++) {
+    const b = new THREE.Mesh(bulbG, new THREE.MeshStandardMaterial({ color: LCOL[i % 5], emissive: LCOL[i % 5], emissiveIntensity: 1.6 }));
+    b.position.set(-4 + i * 0.5, 2.88 - Math.abs(Math.sin(i * 0.9)) * 0.08, z1 + 0.06); scene.add(b);
+  }
+  // masalar, sandalyeler, kanepe köşesi
+  for (const tx of [-3.6, 3.6]) {
+    prop('Prop_Dining_Room_Table_Square', tx, z1 + 3.8);
+    prop('Prop_Dining_Room_Chair', tx - 1.4, z1 + 3.8, { r: Math.PI / 2 });
+    prop('Prop_Dining_Room_Chair', tx + 1.4, z1 + 3.8, { r: -Math.PI / 2 });
+  }
+  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.55, z2 - 2.0, { r: -Math.PI / 2, minX: x1 });
+  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.55, z2 - 3.6, { r: -Math.PI / 2, sx: -1, minX: x1 });
+  prop('Prop_Living_Room_Coffee_Table', -3.9, z2 - 2.8);
+  prop('Prop_Misc_Rug_Rectangle', 0, z1 + 4.6, { s: 1.8, y: 0.015, collide: false });
+  prop('Prop_Living_Room_Side_Table', x2 - 0.4, z2 - 0.7, { maxX: x2 });
+  prop('Prop_Misc_Lamp', x2 - 0.4, z2 - 0.7, { y: 0.7, maxX: x2, collide: false });
+  prop('Prop_Misc_Picture_Landscape', x1, z1 + 3.8, { r: Math.PI / 2, y: 1.3, minX: x1, collide: false });
+  prop('Prop_Misc_Picture_Portrait', x2, z1 + 3.8, { r: -Math.PI / 2, y: 1.3, maxX: x2, collide: false });
+  // sarkıt lambalar (ışıkları sadece kafedeyken yanar)
+  for (const lx of [-2.6, 2.6]) {
+    const ly = 2.5, lz = z1 + 4.4;
+    box(0.02, 0.45, 0.02, 0, lx, h - 0.22, lz, { m: mat(0x222222), collide: false, shadow: false });
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.26, 18, 1, true), mat(0x2f4f3a, { side: THREE.DoubleSide })); shade.position.set(lx, ly + 0.08, lz); scene.add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffd08a, emissiveIntensity: 2 })); bulb.position.set(lx, ly - 0.03, lz); scene.add(bulb);
+    const l = new THREE.PointLight(0xffc98a, 0, 11, 1.3); l.position.set(lx, ly - 0.15, lz); scene.add(l); cafeLights.push(l);
+  }
+}
+
 function snowmanMesh() {
   const g = new THREE.Group(); const w = mat(0xffffff, { roughness: 0.6 });
   [[0.5, 0.5], [0.36, 1.25], [0.26, 1.8]].forEach(([r, y]) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), w); s.position.y = y; s.castShadow = true; g.add(s); });
@@ -498,11 +589,47 @@ async function loadChar(c) {
 
 const _tq1 = new THREE.Quaternion(), _tq2 = new THREE.Quaternion(), _tq3 = new THREE.Quaternion(), _tq4 = new THREE.Quaternion();
 const _tv1 = new THREE.Vector3(), _tv2 = new THREE.Vector3(), _tv3 = new THREE.Vector3();
+// ☕ Kahve içme: model dosyasında animasyon yok, kol kodla (iki kemikli IK) kaldırılır. Bütün karakterler aynı iskelette
+// (RightArm / RightForeArm / RightHand / Head), o yüzden tek kod hepsinde çalışır.
+const _aq = new THREE.Quaternion(), _aq2 = new THREE.Quaternion(), _aq3 = new THREE.Quaternion();
+const _fw = new THREE.Vector3(), _upv = new THREE.Vector3(0, 1, 0), _rt = new THREE.Vector3(), _sd = new THREE.Vector3();
+const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _H = new THREE.Vector3(), _M = new THREE.Vector3(), _T = new THREE.Vector3();
+const _P = new THREE.Vector3(), _D = new THREE.Vector3(), _o1 = new THREE.Vector3(), _o2 = new THREE.Vector3(), _a1 = new THREE.Vector3(), _a2 = new THREE.Vector3();
+function aimBone(bone, from, to, w) { // kemiği, dünya yönü 'from' 'to'ya bakacak şekilde döndür (w: animasyonla karışım)
+  _aq.setFromUnitVectors(from, to);
+  bone.getWorldQuaternion(_aq2).premultiply(_aq);
+  bone.parent.getWorldQuaternion(_aq3).invert().multiply(_aq2);
+  bone.quaternion.slerp(_aq3, w);
+  bone.updateMatrixWorld(true);
+}
+function makeCup(kind) { // tabanı y=0'da (kafe sahnesi daha önce çağırdığı için malzemeler fonksiyonda saklanır)
+  const cupM = makeCup.m ||= { white: mat(0xffffff, { roughness: 0.35 }), coffee: mat(0x3b2314, { roughness: 0.2 }), foam: mat(0xf3e3c8, { roughness: 0.6 }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.35, roughness: 0.1 }), latte: mat(0xc89b6d, { roughness: 0.5 }),
+    sleeve: mat(0x8a5a2b), lid: mat(0x2b2b2b, { roughness: 0.5 }) };
+  const g = new THREE.Group(), add = (geo, m, y) => { const o = new THREE.Mesh(geo, m); o.position.y = y; o.castShadow = true; g.add(o); return o; };
+  if (kind === 'tk') { // Türk kahvesi: fincan ve tabağı
+    add(new THREE.CylinderGeometry(0.075, 0.07, 0.012, 20), cupM.white, 0.006);
+    add(new THREE.CylinderGeometry(0.042, 0.032, 0.06, 18), cupM.white, 0.042);
+    add(new THREE.CylinderGeometry(0.039, 0.039, 0.004, 18), cupM.coffee, 0.071);
+    add(new THREE.TorusGeometry(0.018, 0.005, 6, 12), cupM.white, 0.045).position.x = 0.046;
+  } else if (kind === 'latte') { // cam bardakta latte
+    add(new THREE.CylinderGeometry(0.042, 0.036, 0.13, 18), cupM.glass, 0.065);
+    add(new THREE.CylinderGeometry(0.038, 0.033, 0.085, 18), cupM.latte, 0.045);
+    add(new THREE.CylinderGeometry(0.039, 0.038, 0.03, 18), cupM.foam, 0.1);
+  } else { // Americano: karton bardak, kılıf, kapak
+    add(new THREE.CylinderGeometry(0.046, 0.034, 0.14, 18), cupM.white, 0.07);
+    add(new THREE.CylinderGeometry(0.044, 0.04, 0.045, 18), cupM.sleeve, 0.07);
+    add(new THREE.CylinderGeometry(0.049, 0.047, 0.016, 18), cupM.lid, 0.146);
+  }
+  g.scale.setScalar(1.25);
+  return g;
+}
 class Avatar {
   constructor(char, name, isMe) {
     this.char = char; this.isMe = isMe; this.root = new THREE.Group(); scene.add(this.root);
     this.mixer = null; this.actions = {}; this.cur = null; this.fallback = null;
     this.animName = 'idle'; this.specialT = 0; this.stunT = 0;
+    this.cupW = 0; this.sipT = 0; this.cupKind = null; this.cupWant = null; // ☕
     this.label = makeLabel(name, isMe); this.label.position.y = 2.15; this.root.add(this.label);
     this.carry = null; this.carryColor = null;
     this.ready = this.load();
@@ -534,7 +661,72 @@ class Avatar {
       this.model = model; this.tail = tail.map(b => ({ b, rest: b.quaternion.clone() }));
       this.tailPhase = 0; this.tailTurn = 0; this.prevYaw = null;
     }
+    this.initArm(model);
     this.play(this.animName, true);
+  }
+  // ☕ Kahve: sağ kol kemiklerini bul (Meshy/Mixamo iskeleti: "RightArm" ya da "mixamorigRightArm")
+  initArm(model) {
+    const find = re => { let b = null; model.traverse(o => { if (!b && o.isBone && re.test(o.name)) b = o; }); return b; };
+    const up = find(/RightArm$/), fore = find(/RightForeArm$/), hand = find(/RightHand$/), head = find(/Head$/); // GLTFLoader ':' işaretini siler
+    if (up && fore && hand && head) this.rig = { up, fore, hand, head, face: find(/^headfront$/) };
+  }
+  setCup(kind) { this.cupWant = kind || null; }
+  sip() { if (this.cupKind || this.cupWant) this.sipT = SIP_DUR; }
+  updateArm(dt) {
+    if (this.sipT > 0) this.sipT -= dt;
+    if (this.cupWant !== this.cupKind && !(this.sipT > 0)) { // bardak değişti (yudum bitince)
+      if (this.cupMesh) { this.root.remove(this.cupMesh); this.cupMesh = null; }
+      this.cupKind = this.cupWant;
+      if (this.cupKind) { this.cupMesh = makeCup(this.cupKind); this.cupMesh.visible = false; this.root.add(this.cupMesh); }
+    }
+    this.cupW += ((this.cupKind ? 1 : 0) - this.cupW) * Math.min(1, dt * 6);
+    if (!this.cupMesh || this.cupW < 0.01 || !(this.rig || this.arms)) return;
+    const u = this.sipT > 0 ? 1 - this.sipT / SIP_DUR : 0;          // yudum: kaldır, iç, indir
+    const s = u <= 0 ? 0 : u < 0.25 ? u / 0.25 : u < 0.75 ? 1 : (1 - u) / 0.25, e = s * s * (3 - 2 * s);
+    if (this.rig) this.armIK(e); else this.armTest(e);
+  }
+  armIK(e) {
+    const { up, fore, hand, head, face } = this.rig, w = this.cupW;
+    this.root.updateMatrixWorld(true);
+    _fw.set(0, 0, 1).applyQuaternion(this.root.getWorldQuaternion(_aq)); _rt.crossVectors(_fw, _upv); // karakterin önü ve sağı
+    up.getWorldPosition(_S); fore.getWorldPosition(_E); hand.getWorldPosition(_H); head.getWorldPosition(_M);
+    const a = _S.distanceTo(_E), b = _E.distanceTo(_H);
+    _sd.copy(_rt).multiplyScalar(Math.sign(_a1.subVectors(_S, _M).dot(_rt)) || 1); // kolun olduğu taraf
+    if (face) face.getWorldPosition(_M); else _M.addScaledVector(_fw, 0.09);
+    _M.addScaledVector(_upv, 0.05); // ağız
+    // bilekten bardağa: tutarken avuç önünde, içerken ağza doğru
+    _o1.set(0, 0, 0).addScaledVector(_fw, 0.06).addScaledVector(_sd, -0.01).addScaledVector(_upv, -0.05);
+    _o2.set(0, 0, 0).addScaledVector(_fw, 0.03).addScaledVector(_sd, -0.05).addScaledVector(_upv, -0.04);
+    _o1.lerp(_o2, e);
+    // bilek hedefi: bel önünde tutma ↔ bardak ağızda
+    _T.copy(_S).addScaledVector(_fw, 0.27).addScaledVector(_upv, -0.32).addScaledVector(_sd, 0.02);
+    _a2.copy(_M).addScaledVector(_fw, 0.07).addScaledVector(_upv, -0.1).sub(_o1);
+    _T.lerp(_a2, e);
+    // iki kemikli IK: dirsek aşağı ve biraz dışarı baksın
+    _D.subVectors(_T, _S); let dist = _D.length(); _D.divideScalar(dist || 1);
+    dist = THREE.MathUtils.clamp(dist, Math.abs(a - b) + 0.01, a + b - 0.002);
+    const cosA = THREE.MathUtils.clamp((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
+    _P.copy(_upv).negate().addScaledVector(_sd, 0.8).addScaledVector(_fw, -0.2);
+    _P.addScaledVector(_D, -_P.dot(_D)).normalize();
+    _a1.copy(_S).addScaledVector(_D, a * cosA).addScaledVector(_P, a * sinA); // dirsek hedefi
+    aimBone(up, _a2.subVectors(_E, _S).normalize(), _a1.sub(_S).normalize(), w);
+    fore.getWorldPosition(_E); hand.getWorldPosition(_H);
+    _a1.copy(_S).addScaledVector(_D, dist);                                  // bilek hedefi
+    aimBone(fore, _a2.subVectors(_H, _E).normalize(), _a1.sub(_E).normalize(), w);
+    hand.getWorldPosition(_H);
+    this.placeCup(_a1.copy(_H).add(_o1), e);
+  }
+  armTest(e) { // 🧪 Aga'lar: kemik yok, kol parçası döner
+    const arm = this.arms[0], w = this.cupW;
+    arm.rotation.x += (THREE.MathUtils.lerp(-1.25, -2.55, e) - arm.rotation.x) * w;
+    arm.rotation.z = w * THREE.MathUtils.lerp(0.15, 0.55, e);
+    this.root.updateMatrixWorld(true);
+    this.placeCup(arm.localToWorld(_a1.set(0, -0.5, 0.05)), e);
+  }
+  placeCup(wp, e) { // bardak dik durur, yudumda ağza doğru eğilir
+    this.cupMesh.position.copy(this.root.worldToLocal(wp));
+    this.cupMesh.rotation.set(-e * 1.1, 0, 0);
+    this.cupMesh.visible = true;
   }
   updateTail(dt) {
     const spin = this.specialT > 0 && CHARS[this.char].specialSpin;
@@ -617,6 +809,7 @@ class Avatar {
     if (this.mixer) this.mixer.update(dt);
     if (this.tail) this.updateTail(dt);
     if (this.legs) this.updateTest(dt, t);
+    this.updateArm(dt);
     if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
     this.label.visible = !this.isMe;
   }
@@ -634,7 +827,7 @@ function swapAvatar(h, char, isMe, name = CHARS[char].name) {
     if (h.pending !== char) { nu.dispose(); return; }
     const old = h.avatar;
     nu.root.position.copy(old.root.position); nu.root.rotation.copy(old.root.rotation);
-    nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT;
+    nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT; nu.setCup(old.cupWant);
     nu.play(old.animName === 'special' ? 'idle' : old.animName, true);
     nu.root.visible = true; old.dispose(); h.avatar = nu; h.pending = null;
     poof(nu.root.position);
@@ -754,6 +947,7 @@ function updateBalls(dt) {
   }
 }
 let cidN = 0, lastThrow = 0;
+function sipCoffee() { if (canAct() && me.cup && !(me.avatar.sipT > 0)) send({ t: 'sip' }); }
 function canAct() { return joined && me && !me.hidden && me.avatar.stunT <= 0 && !(hsState && hsState.phase === 'count' && hsState.seeker === myId); }
 function throwSnow() {
   if (!feat.snow || !feat.yard || !canAct() || !inYardP(me.pos) || performance.now() - lastThrow < 750) return;
@@ -783,10 +977,22 @@ function interaction() {
     const i = nearestSpot();
     if (i >= 0) return { btn: 'Saklan', text: `Saklan: ${SPOTS[i].n}`, act: () => { me.hidden = i + 1; me.hideReq = performance.now(); send({ t: 'hide', i }); } };
   }
+  // ☕ Kafe: salondaki kapı, kafeden çıkış, tezgâhtan kahve alma
+  if (inHouseP(me.pos) && me.pos.y < 0.5 && Math.hypot(me.pos.x - CAFE_DOOR.x, me.pos.z - CAFE_DOOR.z) < 1.3)
+    return { btn: 'Gir', text: '☕ Kafeye gir', act: () => teleport([CAFE_SPAWN.x, 0, CAFE_SPAWN.z], Math.PI, true) };
+  if (inCafeP(me.pos)) {
+    if (Math.hypot(me.pos.x - CAFE_EXIT.x, me.pos.z - CAFE_EXIT.z) < 1.2)
+      return { btn: 'Çık', text: '🚪 Eve dön', act: () => teleport([CAFE_DOOR.x + 0.9, 0, CAFE_DOOR.z], Math.PI / 2, true) };
+    if (!me.cup && Math.abs(me.pos.z - COUNTER_Z) < 1.3) {
+      const k = Object.keys(COFFEES).find(k => Math.abs(me.pos.x - COFFEES[k].x) < 0.95);
+      if (k) return { btn: 'Al', text: `☕ ${COFFEES[k].name} al`, act: () => send({ t: 'coffee', k }) };
+    }
+  }
   if (feat.cellar && me.pos.y < 0.5 && Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
     return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true) };
+  if (me.cup && !(me.avatar.sipT > 0)) return { btn: 'İç', text: `☕ ${COFFEES[me.cup]?.name || 'Kahve'} iç (${SIPS - (me.sips || 0)} yudum)`, act: sipCoffee };
   if (feat.yard && feat.snow && inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
   return null;
 }
@@ -883,7 +1089,7 @@ function onSnap(s) {
   for (const p of s.players) {
     const look = p.form || p.char;
     if (p.id === myId) {
-      me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true);
+      me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true); me.cup = p.cup || null; me.sips = p.sips || 0; me.avatar.setCup(me.cup);
       if (myChar === LOOK_CHAR) markLook(p.form);
       if (me.hideReq && performance.now() - me.hideReq < 600) continue; // sunucu henüz işlemedi
       me.hidden = p.hidden >= 0 ? p.hidden + 1 : 0; continue; // 0 = saklanmadı, n = SPOTS[n-1]
@@ -892,7 +1098,7 @@ function onSnap(s) {
     let r = remotes.get(p.id);
     if (!r) { r = { avatar: new Avatar(look, lookName(p), false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
     swapAvatar(r, look, false, lookName(p));
-    r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0;
+    r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0; r.avatar.setCup(p.cup);
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
   }
@@ -958,6 +1164,12 @@ function onFx(m) {
     poof(new THREE.Vector3(...m.p), { n: 24, y: 0, speed: 1.2, color: 0xffffff, size: 0.09, add: false });
     if (m.id === myId) { me.slowT = 2; big('❄️ Kartopu yedin!'); beep(200, 0.15, 'triangle'); }
     else if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine'); }
+  } else if (m.kind === 'coffee') {
+    feed(m.text); if (m.id === myId) beep(660, 0.1, 'sine');
+  } else if (m.kind === 'sip') {
+    const av = m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar;
+    if (av) av.sip();
+    if (m.id === myId) { beep(260, 0.3, 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed('☕ Kahven bitti. Kafeden yenisini alabilirsin.'), SIP_DUR * 1000); }
   } else if (m.kind === 'feat') {
     feed(m.text); beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
@@ -1070,7 +1282,8 @@ function collide(p, ghost) {
       }
     }
   }
-  if (inBasementP(p)) { p.x = THREE.MathUtils.clamp(p.x, BASE.x1 + RADIUS, BASE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, BASE.z1 + RADIUS, BASE.z2 - RADIUS); }
+  if (inCafeP(p)) { p.x = THREE.MathUtils.clamp(p.x, CAFE.x1 + RADIUS, CAFE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, CAFE.z1 + RADIUS, CAFE.z2 - RADIUS); }
+  else if (inBasementP(p)) { p.x = THREE.MathUtils.clamp(p.x, BASE.x1 + RADIUS, BASE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, BASE.z1 + RADIUS, BASE.z2 - RADIUS); }
   else if (!feat.yard && !ghost) { p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS); } // sadece ev
   else { p.x = THREE.MathUtils.clamp(p.x, -YARD_X + 0.4 + RADIUS, YARD_X - 0.4 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -YARD_Z + 0.4 + RADIUS, YARD_Z - 0.4 - RADIUS); }
 }
@@ -1271,10 +1484,11 @@ function tick() {
   updatePoofs(dt);
   updateBalls(dt);
   // Bodrumdayken dışarının ay ışığı içeri vurmasın
-  const dark = me && inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4);
-  moon.intensity += ((dark ? 0.05 : 1.0) - moon.intensity) * k;
-  hemi.intensity += ((dark ? 0.12 : 0.9) - hemi.intensity) * k;
-  warm.intensity += ((dark ? 0.12 : 0.35) - warm.intensity) * k;
+  const where = !me ? 0 : inCafeP(me.pos) ? 2 : inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4); // 0 ev/bahçe, 1 bodrum, 2 kafe
+  moon.intensity += ([1.0, 0.05, 0.05][where] - moon.intensity) * k;
+  hemi.intensity += ([0.9, 0.12, 0.35][where] - hemi.intensity) * k;
+  warm.intensity += ([0.35, 0.12, 0.45][where] - warm.intensity) * k;
+  for (const l of cafeLights) l.intensity += ((where === 2 ? 5 : 0) - l.intensity) * k;
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }

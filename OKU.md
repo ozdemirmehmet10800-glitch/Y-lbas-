@@ -30,6 +30,11 @@ Claude'un eklediği test karakterleri. Lobide alttaki küçük satırda durur. *
 ## Telefonda oynama
 Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır: kamera. "Koş" düğmesi koşmayı açar/kapatır, "Özel" düğmesi özel hareketi yapar. Yan çevirmek (yatay) daha rahat.
 
+## ☕ Kafe
+Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (telefonda "Gir") ile kafeye geçersin. İçeride tezgâh, masalar ve bir kanepe köşesi var. Tezgâhta üç kahve var: **Türk kahvesi**, **Latte** ve **Americano**. Önüne gidip **E** ("Al") ile kahveni alırsın. Sonra her yerde **E** ("İç") ile bir yudum içersin; 3 yudumda kahve biter. Herkes senin içtiğini görür. Kapıdaki "🚪 EVE DÖN" ile salona dönersin.
+
+İçme hareketi her karaktere ayrı animasyon olarak yüklenmedi, kodla yapılıyor. Bütün karakterler (Enes, Serenay, Berkay, Ahri, Lee Sin) aynı iskelete sahip: RightArm, RightForeArm, RightHand, Head. Oyun sağ kolu bu kemiklerle ağza kaldırıyor (iki kemikli IK) ve bardağı ele koyuyor. Bu yüzden yeni bir karakter eklenince içme hareketi onda da kendiliğinden çalışır. Aga test karakterlerinde kol parçası döndürülür.
+
 ## Kullanılan hazır modeller (hepsi CC0 / kamu malı)
 - Ev eşyaları: Modular House Collection — Fertile Soil Productions
 - Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius
