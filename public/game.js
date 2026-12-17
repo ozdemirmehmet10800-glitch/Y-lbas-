@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // ------------------------------------------------------------------
@@ -16,7 +18,9 @@ const WALK = 2.6, RUN = 5.0, RADIUS = 0.35;
 
 // ---------------------------- Sahne -------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (TOUCH) document.body.classList.add('touch');
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -28,12 +32,13 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1530);
 scene.fog = new THREE.Fog(0x0b1530, 25, 60);
 const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 200);
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+function fitView() { camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 78 : 60; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }
+fitView(); addEventListener('resize', fitView);
 
 scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9));
 const moon = new THREE.DirectionalLight(0xb8cfff, 1.0);
 moon.position.set(-12, 20, 10); moon.castShadow = true;
-moon.shadow.mapSize.set(2048, 2048);
+moon.shadow.mapSize.set(TOUCH ? 1024 : 2048, TOUCH ? 1024 : 2048);
 Object.assign(moon.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 60 });
 scene.add(moon);
 const warm = new THREE.AmbientLight(0xffd9a8, 0.35); scene.add(warm);
@@ -139,55 +144,103 @@ const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.45, 48), new THREE.Mes
 ring.rotation.x = -Math.PI / 2; ring.position.set(TREE.x, 0.03, TREE.z); scene.add(ring);
 const treePile = new THREE.Group(); treePile.position.copy(TREE); scene.add(treePile);
 
-// --- Şömine
-box(2.6, 1.3, 0.7, 0x8b3a2b, -3, 0.65, -6.55);
-box(2.9, 0.12, 0.9, 0x5a2a20, -3, 1.36, -6.5);
-box(0.9, 1.5, 0.5, 0x8b3a2b, -3, 2.05, -6.65, { collide: false });
-const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.8), new THREE.MeshBasicMaterial({ color: 0x150805 })); hole.position.set(-3, 0.5, -6.19); scene.add(hole);
-const flames = [];
-for (let i = 0; i < 5; i++) {
-  const f = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.45, 8), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffa21a : 0xff5a1a, transparent: true, opacity: 0.9 }));
-  f.position.set(-3.35 + i * 0.17, 0.3, -6.12); scene.add(f); flames.push(f);
+// --- Ev eşyaları: Modular House Collection (CC0) modelleri
+const propCache = {};
+function loadProp(name) {
+  if (!propCache[name]) propCache[name] = new MTLLoader().setPath('/assets/house/').loadAsync(name + '.mtl')
+    .then(m => { m.preload(); return new OBJLoader().setMaterials(m).setPath('/assets/house/').loadAsync(name + '.obj'); })
+    .then(o => {
+      o.traverse(c => {
+        if (!c.isMesh) return;
+        c.castShadow = c.receiveShadow = true;
+        const conv = m => new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.85, side: THREE.DoubleSide });
+        c.material = Array.isArray(c.material) ? c.material.map(conv) : conv(c.material);
+      });
+      return o;
+    });
+  return propCache[name];
 }
-const fireLight = new THREE.PointLight(0xff7a2a, 5, 8, 1.5); fireLight.position.set(-3, 0.8, -5.6); scene.add(fireLight);
-// Çoraplar
-[-3.8, -3, -2.2].forEach((x, i) => {
-  const s = box(0.25, 0.4, 0.08, [0xd62828, 0xffffff, 0x2a9d8f][i], x, 1.1, -6.1, { collide: false });
-  box(0.27, 0.1, 0.1, 0xffffff, x, 1.3, -6.1, { collide: false });
+// (x, z) = eşyanın merkezi. minX/maxX/minZ/maxZ verilirse eşya o duvara yaslanır.
+async function prop(name, x, z, { r = 0, s = 1, sx = 1, y = 0, collide = true, pad = 0.05, minX, maxX, minZ, maxZ } = {}) {
+  const o = (await loadProp(name)).clone();
+  o.rotation.y = r; o.scale.set(s * sx, s, s); o.position.set(0, y, 0);
+  o.updateMatrixWorld(true);
+  let b = new THREE.Box3().setFromObject(o);
+  o.position.x = x - (b.min.x + b.max.x) / 2; o.position.z = z - (b.min.z + b.max.z) / 2;
+  o.updateMatrixWorld(true); b = new THREE.Box3().setFromObject(o);
+  if (minX !== undefined) o.position.x += minX - b.min.x;
+  if (maxX !== undefined) o.position.x += maxX - b.max.x;
+  if (minZ !== undefined) o.position.z += minZ - b.min.z;
+  if (maxZ !== undefined) o.position.z += maxZ - b.max.z;
+  o.updateMatrixWorld(true); b = new THREE.Box3().setFromObject(o);
+  scene.add(o);
+  if (collide) colliders.push([b.min.x + pad, b.min.z + pad, b.max.x - pad, b.max.z - pad]);
+  o.userData.box = b;
+  return o;
+}
+const N = -6.9, S = 6.9, W = -9.9, E = 9.9; // dış duvarların iç yüzleri
+const PI = Math.PI;
+
+// Şömine (salon, kuzey duvar)
+const flames = [];
+const fireLight = new THREE.PointLight(0xff7a2a, 5, 8, 1.5); scene.add(fireLight);
+prop('Prop_Fireplace', -3, -6, { minZ: N }).then(o => {
+  const b = o.userData.box, fz = b.min.z + (b.max.z - b.min.z) * 0.55;
+  for (let i = 0; i < 5; i++) {
+    const f = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.4, 8), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffa21a : 0xff5a1a, transparent: true, opacity: 0.9 }));
+    f.position.set(-3.3 + i * 0.15, 0.25, fz); scene.add(f); flames.push(f);
+  }
+  fireLight.position.set(-3, 0.8, b.max.z + 0.4);
+  // Çoraplar şöminenin önünde
+  [-3.5, -3, -2.5].forEach((x, i) => {
+    box(0.22, 0.36, 0.06, [0xd62828, 0xffffff, 0x2a9d8f][i], x, 0.95, b.max.z + 0.04, { collide: false });
+    box(0.24, 0.09, 0.08, 0xffffff, x, 1.12, b.max.z + 0.04, { collide: false });
+  });
 });
 
-// --- Salon mobilyaları
-box(3, 0.45, 1, 0x8c2f39, -3, 0.25, 3.2);        // kanepe oturma
-box(3, 0.9, 0.25, 0x7a2631, -3, 0.6, 3.6, { collide: false }); // sırt
-box(0.25, 0.65, 1, 0x7a2631, -4.4, 0.35, 3.2, { collide: false });
-box(0.25, 0.65, 1, 0x7a2631, -1.6, 0.35, 3.2, { collide: false });
-box(1.4, 0.4, 0.7, 0x6b4226, -3, 0.2, 1.3);       // sehpa
-const mugs = box(0.12, 0.15, 0.12, 0xffffff, -3.3, 0.47, 1.3, { collide: false });
-box(1, 0.5, 1, 0x3d5a80, -6.5, 0.25, 3.5);         // koltuk
-box(1, 0.8, 0.25, 0x34506f, -6.5, 0.6, 3.9, { collide: false });
-const rug = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), mat(0xa4161a)); rug.rotation.x = -Math.PI / 2; rug.position.set(-3, 0.02, 1.5); rug.receiveShadow = true; scene.add(rug);
-box(0.5, 1.8, 0.4, 0x5c3b22, -9.6, 0.9, -1.0, { collide: true }); // kitaplık
-box(1.6, 0.7, 0.5, 0x2b2d42, -3, 0.35, 6.6);        // TV ünitesi
-box(1.5, 0.85, 0.06, 0x111111, -3, 1.15, 6.62, { collide: false });
+// Salon
+for (const x of [-4, -3, -2]) prop('Prop_Living_Room_Modular_Couch_Center', x, 3.2, { r: PI });
+prop('Prop_Living_Room_Modular_Couch_End', -4.6, 3.2, { r: PI });
+prop('Prop_Living_Room_Modular_Couch_End', -1.4, 3.2, { r: PI, sx: -1 });
+prop('Prop_Living_Room_Coffee_Table', -3, 1.4);
+prop('Prop_Misc_Rug_Circle', -3, 1.8, { s: 4.2, y: 0.015, collide: false });
+prop('Prop_Living_Room_Side_Table', -5.3, 3.2);
+prop('Prop_Misc_Lamp', -5.3, 3.2, { y: 0.7, collide: false });
+const lampL1 = new THREE.PointLight(0xffd59a, 2, 5); lampL1.position.set(-5.3, 1.6, 3.2); scene.add(lampL1);
+prop('Prop_Living_Room_TV_Stand', -3, 6.4, { r: PI, maxZ: S });
+prop('Prop_Living_Room_TV', -3, 6.5, { r: PI, y: 0.7, collide: false, maxZ: S - 0.25 });
+prop('Prop_Curtains_Double', W, 0, { r: PI / 2, minX: W, collide: false });
+prop('Prop_Curtains_Double', -6, S, { r: PI, maxZ: S, collide: false });
+prop('Prop_Curtains_Double', 0, S, { r: PI, maxZ: S, collide: false });
+prop('Prop_Misc_Picture_Square_Large', W, 4.5, { r: PI / 2, y: 1.0, minX: W, collide: false });
+prop('Prop_Misc_Picture_Landscape', -6, N, { y: 1.2, minZ: N, collide: false });
 
-// --- Mutfak
-box(6.5, 0.9, 0.7, 0xf1f1f1, 6.2, 0.45, -6.55);     // tezgah
-box(6.5, 0.05, 0.75, 0x555555, 6.2, 0.92, -6.55, { collide: false });
-box(1, 1.9, 0.75, 0xdfe7ee, 9.4, 0.95, -5.4);       // buzdolabı
-box(1.8, 0.8, 1.1, 0x9c6644, 6, 0.4, -3);           // masa
-[[5.2, -3], [6.8, -3]].forEach(([x, z]) => box(0.45, 0.5, 0.45, 0x7f5539, x, 0.25, z));
+// Mutfak (kuzey duvar boyunca tezgâh, pencere x 6..8 arası)
+prop('Prop_Kitchen_Oven', 2.6, -6.5, { minZ: N });
+for (const x of [3.5, 4.5, 5.5, 6.5, 8.5]) prop('Structure_Kitchen_Cabinet_Base_Full', x, -6.5, { minZ: N });
+prop('Structure_Kitchen_Cabinet_Base_Sink', 7.5, -6.5, { minZ: N });
+for (const x of [3.5, 4.5, 5.5]) prop('Structure_Kitchen_Cabinet_Wall_Full', x, -6.5, { minZ: N, collide: false });
+prop('Prop_Kitchen_Refrigerator', 9.45, -6.5, { minZ: N });
+prop('Prop_Kitchen_Microwave', 4.5, -6.5, { y: 1.15, minZ: N, collide: false });
+prop('Prop_Dining_Room_Table_Square', 6, -3);
+prop('Prop_Dining_Room_Chair', 4.6, -3, { r: PI / 2 });
+prop('Prop_Dining_Room_Chair', 7.4, -3, { r: -PI / 2 });
+prop('Prop_Kitchen_Trashcan', 9.6, -0.6);
+prop('Prop_Curtains_Double', E, -3, { r: -PI / 2, maxX: E, collide: false });
 // Masada kurabiye ve süt
-const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 20), mat(0xffffff)); plate.position.set(6, 0.82, -3); scene.add(plate);
-for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 12), mat(0xc58b4a)); c.position.set(6 + Math.cos(i) * 0.12, 0.85, -3 + Math.sin(i) * 0.12); scene.add(c); }
+const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.03, 20), mat(0xffffff)); plate.position.set(6, 0.97, -3); scene.add(plate);
+for (let i = 0; i < 5; i++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 12), mat(0xc58b4a)); c.position.set(6 + Math.cos(i) * 0.12, 1.0, -3 + Math.sin(i) * 0.12); scene.add(c); }
 
-// --- Yatak odası
-box(2, 0.55, 2.4, 0xffffff, 8, 0.28, 4.5);          // yatak
-box(2, 0.15, 1.6, 0x2a9d8f, 8, 0.6, 4.1, { collide: false }); // yorgan
-box(1.6, 0.15, 0.4, 0xf8f8f8, 8, 0.62, 5.4, { collide: false }); // yastık
-box(2, 1.1, 0.15, 0x6b4226, 8, 0.55, 5.75, { collide: false });
-box(0.5, 0.5, 0.5, 0x6b4226, 9.6, 0.25, 6.4 - 1.2); // komodin
-const lampL = new THREE.PointLight(0xffd59a, 2, 5); lampL.position.set(9.6, 1.0, 5.2); scene.add(lampL);
-box(0.9, 2, 0.6, 0x8d6748, 2.6, 1, 6.6);            // dolap
+// Yatak odası
+prop('Prop_Bedroom_Bed_Queen', 8.5, 5.5, { r: PI, maxZ: S });
+prop('Prop_Living_Room_Side_Table', 6.9, 6.4, { maxZ: S });
+prop('Prop_Misc_Lamp', 6.9, 6.4, { y: 0.7, maxZ: S - 0.15, collide: false });
+const lampL = new THREE.PointLight(0xffd59a, 2, 5); lampL.position.set(6.9, 1.6, 6.2); scene.add(lampL);
+prop('Prop_Bedroom_Dresser_Double', 2.6, 5.4, { r: PI / 2, minX: 2.1 });
+prop('Prop_Bedroom_Dresser_Mirror', 2.6, 5.4, { r: PI / 2, y: 0.95, minX: 2.1, collide: false });
+prop('Prop_Misc_Rug_Rectangle', 5.5, 3, { s: 1.6, y: 0.015, collide: false });
+prop('Prop_Curtains_Double', 6, S, { r: PI, maxZ: S, collide: false });
+prop('Prop_Curtains_Double', E, 3.5, { r: -PI / 2, maxX: E, collide: false });
 
 // --- Duvarlarda yılbaşı ışıkları (girlanda)
 const garland = [];
@@ -207,17 +260,24 @@ const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.12, 10, 24), mat(0x
 const bow = box(0.25, 0.18, 0.05, 0xd62828, -7.5, 1.5, 6.8, { collide: false });
 
 // --- Dışarısı: kardan adam, çam ağaçları, ev çevresi
-function pine(x, z, s = 1) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s);
-  [[1.4, 1.6, 1.2], [1.1, 1.4, 2.1], [0.7, 1.2, 2.9]].forEach(([r, h, y]) => {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10), mat(0x1f4f37)); c.position.y = y; c.castShadow = true; g.add(c);
-    const sn = new THREE.Mesh(new THREE.ConeGeometry(r * 0.6, h * 0.35, 10), mat(0xffffff)); sn.position.y = y + h * 0.33; g.add(sn);
+const gltfLoader = new GLTFLoader();
+const natureCache = {};
+async function nature(name, x, z, h, r = 0) { // h: hedef yükseklik (m)
+  if (!natureCache[name]) natureCache[name] = gltfLoader.loadAsync('/assets/nature/' + name + '.gltf').then(g => {
+    g.scene.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+    const b = new THREE.Box3().setFromObject(g.scene); g.scene.userData.h = b.max.y - b.min.y; return g.scene;
   });
-  scene.add(g);
+  const base = await natureCache[name], o = base.clone();
+  o.scale.setScalar(h / base.userData.h); o.position.set(x, 0, z); o.rotation.y = r; scene.add(o);
+  return o;
 }
-for (let i = 0; i < 28; i++) {
-  const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 18;
-  pine(Math.cos(a) * d, Math.sin(a) * d, 0.8 + Math.random() * 0.9);
+for (let i = 0; i < 30; i++) {
+  const a = Math.random() * PI * 2, d = 15 + Math.random() * 20;
+  nature('Pine_' + (1 + (i % 5)), Math.cos(a) * d, Math.sin(a) * d, 6 + Math.random() * 5, Math.random() * 6);
+}
+for (let i = 0; i < 14; i++) {
+  const a = Math.random() * PI * 2, d = 12.5 + Math.random() * 6;
+  nature(i % 3 ? 'Rock_Medium_' + (1 + (i % 2)) : 'Bush_Common', Math.cos(a) * d, Math.sin(a) * d * 0.8, 0.6 + Math.random() * 0.8, Math.random() * 6);
 }
 
 function snowmanMesh() {
@@ -233,7 +293,7 @@ function snowmanMesh() {
 const outsideSnowman = snowmanMesh(); outsideSnowman.position.set(-13, 0, 3); outsideSnowman.rotation.y = Math.PI / 2; scene.add(outsideSnowman);
 
 // --- Kar yağışı (ev dışında)
-const SNOW_N = 2500;
+const SNOW_N = TOUCH ? 1200 : 2500;
 const snowGeo = new THREE.BufferGeometry();
 const snowPos = new Float32Array(SNOW_N * 3);
 function snowSpot(i) {
@@ -381,6 +441,7 @@ $('joinBtn').onclick = () => {
   if (!selChar) return ($('err').textContent = 'Bir karakter seç!');
   $('err').textContent = ''; $('joinBtn').disabled = true;
   ensureAudio();
+  if (TOUCH) try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {}); } catch {}
   send({ t: 'join', char: selChar });
 };
 
@@ -453,7 +514,7 @@ function jingle() { // Jingle Bells (halk ezgisi) ilk cümlesi
 const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
-  if (e.code === 'KeyF' && joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' });
+  if (e.code === 'KeyF') special();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 let yaw = 0, pitch = 0.45, dragging = false;
@@ -480,6 +541,48 @@ function collide(p) {
   }
   p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS);
 }
+
+// ---------------------------- Telefon kontrolleri ----------------------------
+const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
+let runOn = false, look = { id: null, x: 0, y: 0 };
+const joyBase = $('joy'), joyKnob = $('joyKnob');
+function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' }); }
+$('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
+$('btnRun').addEventListener('touchstart', e => { e.preventDefault(); runOn = !runOn; $('btnRun').classList.toggle('on', runOn); }, { passive: false });
+const R = 55; // joystick yarıçapı (px)
+addEventListener('touchstart', e => {
+  if (!joined) return;
+  for (const t of e.changedTouches) {
+    if (t.target.closest('button')) continue;
+    if (t.clientX < innerWidth * 0.45 && joy.id === null) {
+      joy.id = t.identifier; joy.cx = t.clientX; joy.cy = t.clientY; joy.x = joy.y = 0;
+      joyBase.style.left = (t.clientX - R) + 'px'; joyBase.style.top = (t.clientY - R) + 'px'; joyBase.classList.add('active');
+      joyKnob.style.transform = 'translate(0px,0px)';
+    } else if (look.id === null) { look.id = t.identifier; look.x = t.clientX; look.y = t.clientY; }
+  }
+}, { passive: true });
+addEventListener('touchmove', e => {
+  if (!joined) return;
+  e.preventDefault();
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      let dx = t.clientX - joy.cx, dy = t.clientY - joy.cy; const d = Math.hypot(dx, dy);
+      if (d > R) { dx *= R / d; dy *= R / d; }
+      joy.x = dx / R; joy.y = dy / R;
+      joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+    } else if (t.identifier === look.id) {
+      yaw -= (t.clientX - look.x) * 0.006; pitch = THREE.MathUtils.clamp(pitch + (t.clientY - look.y) * 0.005, 0.05, 1.25);
+      look.x = t.clientX; look.y = t.clientY;
+    }
+  }
+}, { passive: false });
+function touchEnd(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) { joy.id = null; joy.x = joy.y = 0; joyBase.classList.remove('active'); joyBase.style.left = joyBase.style.top = ''; joyKnob.style.transform = ''; }
+    if (t.identifier === look.id) look.id = null;
+  }
+}
+addEventListener('touchend', touchEnd); addEventListener('touchcancel', touchEnd);
 
 // ---------------------------- Döngü ----------------------------
 const clock = new THREE.Clock();
@@ -511,8 +614,9 @@ function tick() {
     if (av.stunT <= 0 && av.specialT <= 0 && playing) {
       if (keys.KeyW || keys.ArrowUp) mz -= 1; if (keys.KeyS || keys.ArrowDown) mz += 1;
       if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
+      if (joy.id !== null && Math.hypot(joy.x, joy.y) > 0.15) { mx = joy.x; mz = joy.y; }
     }
-    const running = keys.ShiftLeft || keys.ShiftRight;
+    const running = keys.ShiftLeft || keys.ShiftRight || runOn;
     let anim = 'idle';
     if (mx || mz) {
       const len = Math.hypot(mx, mz); mx /= len; mz /= len;
@@ -543,6 +647,7 @@ function tick() {
     if (sendT <= 0) { sendT = 0.066; send({ t: 'state', p: [+me.pos.x.toFixed(3), 0, +me.pos.z.toFixed(3)], r: +me.r.toFixed(3), anim }); }
 
     // Kamera (duvarlara girmesin)
+    if (!window.dbgFreeCam) {
     const head = me.pos.clone().add(new THREE.Vector3(0, 1.5, 0));
     const dist = 5.5;
     const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
@@ -551,7 +656,8 @@ function tick() {
     const d = hit ? Math.max(0.6, hit.distance - 0.25) : dist;
     camera.position.copy(head).addScaledVector(dir, d);
     camera.lookAt(head);
-  } else {
+    }
+  } else if (!window.dbgFreeCam) {
     camera.position.set(Math.sin(t * 0.1) * 18 - 2, 11, Math.cos(t * 0.1) * 18);
     camera.lookAt(-2, 0, 0);
   }
@@ -567,4 +673,5 @@ function tick() {
   requestAnimationFrame(tick);
 }
 tick();
-function lockPointer() { try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
+function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
+if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, get me() { return me; } };

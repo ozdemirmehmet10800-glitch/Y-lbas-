@@ -2,7 +2,9 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Yılbaşı Hediye Avı</title>
 <style>
   * { box-sizing: border-box; }
@@ -42,6 +44,34 @@
   #help { position: absolute; bottom: 14px; left: 14px; font-size: 13px; opacity: .75; background: #0007; padding: 8px 12px; border-radius: 10px; line-height: 1.6; }
   #endList { font-size: 24px; margin: 20px 0; line-height: 1.7; }
   #big { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); font-size: 60px; font-weight: 900; text-shadow: 0 0 20px #000; opacity: 0; transition: opacity .3s; }
+  html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .overlay { overflow-y: auto; }
+  #touch { display: none; }
+  body.touch #touch { display: block; }
+  body.touch #help, body.touch .keys { display: none; }
+  #joy { position: absolute; width: 110px; height: 110px; border-radius: 50%; background: #ffffff1c; border: 2px solid #ffffff55; left: 40px; bottom: 40px; top: auto; opacity: .55; }
+  #joy.active { opacity: 1; bottom: auto; }
+  #joyKnob { position: absolute; left: 30px; top: 30px; width: 50px; height: 50px; border-radius: 50%; background: #ffffffcc; }
+  .tbtn { position: absolute; pointer-events: auto; width: 74px; height: 74px; border-radius: 50%; padding: 0; font-size: 15px; box-shadow: none; border: 2px solid #fff6; }
+  #btnSpecial { right: 26px; bottom: 34px; width: 86px; height: 86px; font-size: 16px; }
+  #btnRun { right: 124px; bottom: 30px; background: #ffffff26; }
+  #btnRun.on { background: linear-gradient(#2a9d8f, #1b6e64); }
+  #joyHint { position: absolute; left: 24px; bottom: 160px; font-size: 13px; opacity: .7; }
+  @media (max-width: 700px), (max-height: 500px) {
+    h1 { font-size: 28px; }
+    .sub { font-size: 14px; margin-bottom: 10px; }
+    .panel { padding: 14px; }
+    .cards { gap: 10px; margin: 12px 0; }
+    .card { width: 30%; min-width: 150px; padding: 10px; }
+    .card .ico { font-size: 34px; }
+    .card b { font-size: 17px; }
+    .card small { font-size: 12px; }
+    #timer { display: none; }
+    #scores { font-size: 13px; min-width: 130px; padding: 6px 10px; top: 8px; right: 8px; }
+    #status { font-size: 13px; bottom: auto; top: 8px; left: 8px; transform: none; max-width: calc(100vw - 160px); text-align: left; }
+    #big { font-size: 40px; }
+    #feed { top: 50px; font-size: 13px; }
+  }
 </style>
 <script type="importmap">
 { "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
@@ -65,6 +95,12 @@
   <div id="feed"></div>
   <div id="big"></div>
   <div id="status"></div>
+  <div id="touch">
+    <div id="joy"><div id="joyKnob"></div></div>
+    <div id="joyHint">Sol taraf: yürü · Sağ taraf: kamera</div>
+    <button id="btnRun" class="tbtn">Koş</button>
+    <button id="btnSpecial" class="tbtn">Özel</button>
+  </div>
   <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>F</kbd> özel hareket · <kbd>Esc</kbd> fareyi bırak</div>
 </div>
 

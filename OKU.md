@@ -18,3 +18,11 @@
 Seçtiğin rigli GLB dosyasını `public/models/karakter3.glb` adıyla koy ve sayfayı yenile.
 Meshy'den "Walking", "Running" ve bir özel animasyon içeren dosya en iyi sonucu verir.
 Dosya yokken 3. karakter Enes modeliyle oynar.
+
+## Telefonda oynama
+Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır: kamera. "Koş" düğmesi koşmayı açar/kapatır, "Özel" düğmesi özel hareketi yapar. Yan çevirmek (yatay) daha rahat.
+
+## Kullanılan hazır modeller (hepsi CC0 / kamu malı)
+- Ev eşyaları: Modular House Collection — Fertile Soil Productions
+- Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius
+PSX paketleri lisansları yapay zekâ ile kullanımı yasakladığı için oyuna konmadı.
