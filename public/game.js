@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
+import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseInput, poseHold, poseAction, remoteEmote } from './anim.js'; // 🪑 oturma, uzanma, el sallama
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 
@@ -509,9 +510,10 @@ const cafeLights = [];
     prop('Prop_Dining_Room_Chair', tx - 1.4, z1 + 3.8, { r: Math.PI / 2 });
     prop('Prop_Dining_Room_Chair', tx + 1.4, z1 + 3.8, { r: -Math.PI / 2 });
   }
-  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.55, z2 - 2.0, { r: -Math.PI / 2, minX: x1 });
-  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.55, z2 - 3.6, { r: -Math.PI / 2, sx: -1, minX: x1 });
-  prop('Prop_Living_Room_Coffee_Table', -3.9, z2 - 2.8);
+  for (const dz of [2.3, 3.3]) prop('Prop_Living_Room_Modular_Couch_Center', x1 + 0.5, z2 - dz, { r: Math.PI / 2, minX: x1 }); // kanepe odaya bakar
+  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.5, z2 - 1.72, { r: Math.PI / 2, minX: x1 });
+  prop('Prop_Living_Room_Modular_Couch_End', x1 + 0.5, z2 - 3.88, { r: Math.PI / 2, sx: -1, minX: x1 });
+  prop('Prop_Living_Room_Coffee_Table', -3.3, z2 - 2.8); // kanepenin önünde durulabilsin (~0.8 m boşluk)
   prop('Prop_Misc_Rug_Rectangle', 0, z1 + 4.6, { s: 1.8, y: 0.015, collide: false });
   prop('Prop_Living_Room_Side_Table', x2 - 0.4, z2 - 0.7, { maxX: x2 });
   prop('Prop_Misc_Lamp', x2 - 0.4, z2 - 0.7, { y: 0.7, maxX: x2, collide: false });
@@ -665,7 +667,7 @@ class Avatar {
       this.model = model; this.tail = tail.map(b => ({ b, rest: b.quaternion.clone() }));
       this.tailPhase = 0; this.tailTurn = 0; this.prevYaw = null;
     }
-    this.initArm(model);
+    this.initArm(model); initPose(this, model);
     this.play(this.animName, true);
   }
   // ☕ Kahve: sağ kol kemiklerini bul (Meshy/Mixamo iskeleti: "RightArm" ya da "mixamorigRightArm")
@@ -810,11 +812,13 @@ class Avatar {
     this.model.position.y = sp >= 0 ? Math.sin(sp * Math.PI) * 0.6 : k ? Math.abs(Math.sin(this.walkPh)) * 0.05 * k : (Math.sin(t * 2) + 1) * 0.01;
   }
   update(dt, t) {
+    restorePose(this); // 🪑 kodla bükülen kemikler (oturma, kahve kolu) önce animasyondaki hâline döner
     if (this.mixer) this.mixer.update(dt);
     if (this.tail) this.updateTail(dt);
     if (this.legs) this.updateTest(dt, t);
+    applyPose(this, dt, t); // 🪑
     this.updateArm(dt);
-    if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
+    if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + (this.carryDy || 0) + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); this.carry.position.z = this.carryDz || 0; } // 🪑 carryDy/Dz: oturunca / uzanınca hediye de iner
     this.label.visible = !this.isMe;
   }
   dispose() { scene.remove(this.root); clearTimeout(this.bubbleT); }
@@ -831,7 +835,7 @@ function swapAvatar(h, char, isMe, name = CHARS[char].name) {
     if (h.pending !== char) { nu.dispose(); return; }
     const old = h.avatar;
     nu.root.position.copy(old.root.position); nu.root.rotation.copy(old.root.rotation);
-    nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT; nu.setCup(old.cupWant);
+    nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT; nu.setCup(old.cupWant); copyPose(nu, old);
     nu.play(old.animName === 'special' ? 'idle' : old.animName, true);
     nu.root.visible = true; old.dispose(); h.avatar = nu; h.pending = null;
     poof(nu.root.position);
@@ -924,7 +928,7 @@ let hsState = null;  // saklambaç durumu (snapshot'tan)
 // ---------------------------- Işınlanma (bodrum, yakalanma, saklanma) ----------------------------
 function teleport(p, r, fade) {
   const go = () => {
-    me.pos.set(p[0], 0, p[2]); me.vy = 0; if (r !== undefined) me.r = r;
+    clearPose(me); me.pos.set(p[0], 0, p[2]); me.vy = 0; if (r !== undefined) me.r = r;
     me.avatar.root.position.copy(me.pos);
     send({ t: 'state', p: [me.pos.x, 0, me.pos.z], r: me.r, anim: 'idle' });
   };
@@ -996,6 +1000,7 @@ function interaction() {
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); sfx('trapdoor') || beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
     return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => { teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true); sfx('trapdoor', { vol: 0.7, rate: 1.1 }); } };
+  const pa = poseAction(me); if (pa) return pa; // 🪑 otur / uzan / kalk
   if (me.cup && !(me.avatar.sipT > 0)) return { btn: 'İç', text: `☕ ${COFFEES[me.cup]?.name || 'Kahve'} iç (${SIPS - (me.sips || 0)} yudum)`, act: sipCoffee };
   if (feat.yard && feat.snow && inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
   return null;
@@ -1102,7 +1107,7 @@ function onSnap(s) {
     let r = remotes.get(p.id);
     if (!r) { r = { avatar: new Avatar(look, lookName(p), false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
     swapAvatar(r, look, false, lookName(p));
-    r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0; r.avatar.setCup(p.cup);
+    r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0; r.avatar.setCup(p.cup); r.avatar.poseWant = p.pose || null;
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
   }
@@ -1186,6 +1191,8 @@ function onFx(m) {
       sfx('snow_hit', { pos: m.p, vary: 0.08 });
       if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine', 0.05, 0.08); }
     }
+  } else if (m.kind === 'emote') {
+    if (m.id !== myId) remoteEmote(remotes.get(m.id)?.avatar); // 👋
   } else if (m.kind === 'coffee') {
     feed(m.text); if (m.id === myId) beep(660, 0.1, 'sine');
   } else if (m.kind === 'sip') {
@@ -1264,7 +1271,7 @@ addEventListener('keydown', e => {
     else if (e.key === 'Escape') closeChat();
     return;
   }
-  if (e.key === 'Enter' && joined) { e.preventDefault(); openChat(); return; }
+  if ((e.key === 'Enter' || (e.code === 'KeyG' && !e.repeat && $('admin').classList.contains('hidden') && !$('settings')?.offsetParent)) && joined) { e.preventDefault(); openChat(); return; } // G de sohbeti açar (kutuya 'g' yazılmaz)
   keys[e.code] = true;
   if (e.code === 'KeyF') special();
   if (e.code === 'KeyT') transform();
@@ -1441,6 +1448,7 @@ function tick() {
       if (keys.KeyA || keys.ArrowLeft) mx -= 1; if (keys.KeyD || keys.ArrowRight) mx += 1;
       if (joy.id !== null && Math.hypot(joy.x, joy.y) > 0.15) { mx = joy.x; mz = joy.y; }
     }
+    if (poseInput(me, mx || mz)) mx = mz = 0; // 🪑 otururken yürürsen kalkarsın
     const running = keys.ShiftLeft || keys.ShiftRight || runOn;
     let anim = 'idle';
     if (mx || mz) {
@@ -1463,6 +1471,7 @@ function tick() {
     } else { me.vy -= GRAVITY * dt; me.pos.y += me.vy * dt; }
     me.grounded = false;
     if (me.pos.y <= ground && me.vy <= 0) { me.pos.y = ground; me.vy = 0; me.grounded = true; } // yükselirken kenara değersen zıplaman kesilmez
+    poseHold(me, dt); // 🪑 oturan / uzanan yerinde kalır
     stepSounds(dt, me.grounded, anim === 'walk' || anim === 'run', anim === 'run', inYardP(me.pos) ? 'snow' : 'wood'); // 🔊 ayak sesleri
     if (av.specialT > 0) anim = 'special';
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
@@ -1520,6 +1529,7 @@ function tick() {
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
+initAnim({ scene, propLoads, send, remotes, getMe: () => me, isJoined: () => joined, canAct }); // 🪑 oturma, uzanma, el sallama
 initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }

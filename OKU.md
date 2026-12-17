@@ -12,7 +12,7 @@
 - Süre yok: evdeki hediyeleri topla, ağacın altına götür, istediğin kadar oyna.
 - Normal hediye = 1 puan, altın hediye = 3 puan.
 - **F**: özel hareket (Enes: uçan tekme, Serenay: dans, Berkay: çekiç darbesi, Ahri: kuyruk savurma, Lee Sin: sıçrayış). Yakınındaki oyuncu sersemler ve taşıdığı hediyeyi düşürür.
-- **WASD** yürü, **Shift** koş, **Boşluk** zıpla, **Enter** sohbet, fare ile kamera. Telefonda 💬 düğmesi sohbeti açar. Telefonda "Zıpla" düğmesi.
+- **WASD** yürü, **Shift** koş, **Boşluk** zıpla, **G** ya da **Enter** sohbet, fare ile kamera. Telefonda 💬 düğmesi sohbeti açar. Telefonda "Zıpla" düğmesi.
 - **Eşyaların üstüne zıplanır:** yatak, kanepe, sehpa, sandalye, yemek masası, şifonyer, mutfak tezgâhı, fıçılar, sandıklar, bahçedeki kayalar ve çalılar. Sandalyeden masaya, tezgâhtan buzdolabına basamak basamak çıkılır. Duvarlar, pencereler, ağaç ve kardan adam aşılamaz; kenardan yürüyünce aşağı düşersin.
 
 ## Karakterler
@@ -34,6 +34,15 @@ Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır
 Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (telefonda "Gir") ile kafeye geçersin. İçeride tezgâh, masalar ve bir kanepe köşesi var. Tezgâhta üç kahve var: **Türk kahvesi**, **Latte** ve **Americano**. Önüne gidip **E** ("Al") ile kahveni alırsın. Sonra her yerde **E** ("İç") ile bir yudum içersin; 3 yudumda kahve biter. Herkes senin içtiğini görür. Kapıdaki "🚪 EVE DÖN" ile salona dönersin.
 
 İçme hareketi her karaktere ayrı animasyon olarak yüklenmedi, kodla yapılıyor. Bütün karakterler (Enes, Serenay, Berkay, Ahri, Lee Sin) aynı iskelete sahip: RightArm, RightForeArm, RightHand, Head. Oyun sağ kolu bu kemiklerle ağza kaldırıyor (iki kemikli IK) ve bardağı ele koyuyor. Bu yüzden yeni bir karakter eklenince içme hareketi onda da kendiliğinden çalışır. Aga test karakterlerinde kol parçası döndürülür.
+
+## 🪑 Oturma, uzanma, el sallama
+- Sandalye, kanepe ya da kafe koltuğunun yanına gidip **E** (telefonda "Otur") ile oturursun. Yatağın yanında **E** ("Uzan") ile yatağa uzanırsın; yatağa iki kişi sığar. Başkasının oturduğu yere oturulmaz.
+- Kalkmak için **E** ("Kalk") bas, yürü ya da zıpla.
+- **X** (telefonda 🧘) ile olduğun yerde yere oturursun, tekrar basınca kalkarsın. **V** (telefonda 👋) ile el sallarsın.
+- Elinde kahve varken oturup **E** ile içebilirsin. Kahveyle yatağa uzanılmaz.
+- Oturanı, uzananı ve el sallayanı herkes görür.
+
+Bu hareketler animasyon dosyası değil, kodla yapılır (`public/anim.js`). Beş karakter de aynı iskelete sahip olduğu için oyun onların bacak ve kol kemiklerini büker; Aga'larda kol ve bacak parçaları döner. Oturma yerleri eşyaların şekline bakılarak kendiliğinden bulunur: adında Chair, Couch, Sofa, Stool, Bench ya da Bed geçen yeni bir eşya eklenirse ona da oturulur.
 
 ## 🎄 Yılbaşı dekoru
 Ev, kafe ve bahçe yeni eşyalarla süslendi:

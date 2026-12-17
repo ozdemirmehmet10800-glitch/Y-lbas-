@@ -127,7 +127,7 @@ function snapshot() {
   return { t: 'snap', hasChar3: true, feat,
     players: joinedPlayers().map(p => ({ id: p.id, name: p.name, char: p.char,
       p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false,
-      score: p.score, form: p.form || 0, hidden: p.hidden, cup: p.cup || null, sips: p.sips || 0 })),
+      score: p.score, form: p.form || 0, hidden: p.hidden, cup: p.cup || null, sips: p.sips || 0, pose: p.pose || null })),
     gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold, secret: !!g.secret })),
     monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim },
     hs: hs && { seeker: hs.seeker, phase: hs.phase, left: Math.max(0, Math.ceil((hs.countEnd - now) / 1000)), found: hs.found } };
@@ -254,6 +254,15 @@ wss.on('connection', ws => {
       if (me.char !== LOOK_CHAR || ![0, 1, 2, 3, 4, 5].includes(f) || f === me.form || now - me.lastForm < 400) return;
       me.lastForm = now; me.form = f;
       broadcast({ t: 'fx', kind: 'transform', test: true, id: me.id, name: me.name, char: me.char, form: me.form });
+    } else if (m.t === 'pose') {
+      // 🪑 oturma / yatağa uzanma / yere oturma: başkaları da görsün
+      const k = ['sit', 'lie', 'floor'].includes(m.k) ? m.k : null, h = Number(m.h);
+      me.pose = k && me.hidden < 0 ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 3) : 0 } : null;
+    } else if (m.t === 'emote') {
+      // 👋 el sallama
+      if (m.e !== 'wave' || me.hidden >= 0 || now - (me.lastEmote || 0) < 2000) return;
+      me.lastEmote = now;
+      broadcast({ t: 'fx', kind: 'emote', id: me.id, e: 'wave' });
     } else if (m.t === 'coffee') {
       // ☕ kafede tezgâhtan kahve al
       if (!Object.prototype.hasOwnProperty.call(COFFEES, m.k) || me.cup || !inCafe(me.p) || Math.abs(me.p[2] - COUNTER_Z) > 1.6) return;
