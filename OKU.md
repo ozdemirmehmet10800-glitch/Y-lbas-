@@ -12,7 +12,7 @@
 - Süre yok: evdeki hediyeleri topla, ağacın altına götür, istediğin kadar oyna.
 - Normal hediye = 1 puan, altın hediye = 3 puan.
 - **F**: özel hareket (Enes: uçan tekme, Serenay: dans, Berkay: çekiç darbesi). Yakınındaki oyuncu sersemler ve taşıdığı hediyeyi düşürür.
-- **WASD** yürü, **Shift** koş, **Boşluk** zıpla, fare ile kamera. Telefonda "Zıpla" düğmesi.
+- **WASD** yürü, **Shift** koş, **Boşluk** zıpla, **Enter** sohbet, fare ile kamera. Telefonda 💬 düğmesi sohbeti açar. Telefonda "Zıpla" düğmesi.
 
 ## Karakterler
 Enes, Serenay ve Berkay. Modeller `public/models/` klasöründe (karakter1, karakter2, karakter3).

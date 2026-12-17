@@ -44,6 +44,19 @@
   #help { position: absolute; bottom: 14px; left: 14px; font-size: 13px; opacity: .75; background: #0007; padding: 8px 12px; border-radius: 10px; line-height: 1.6; }
   #endList { font-size: 24px; margin: 20px 0; line-height: 1.7; }
   #big { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); font-size: 60px; font-weight: 900; text-shadow: 0 0 20px #000; opacity: 0; transition: opacity .3s; }
+  #chat { position: absolute; left: 14px; bottom: 70px; width: min(380px, 60vw); pointer-events: auto; }
+  #chatLog { max-height: 150px; overflow-y: auto; font-size: 14px; line-height: 1.4; display: flex; flex-direction: column; gap: 3px; opacity: 0; transition: opacity .4s; }
+  #chatLog div { background: #0009; padding: 4px 10px; border-radius: 8px; overflow-wrap: anywhere; }
+  #chatLog b { color: #ffd166; }
+  #chat.recent #chatLog, #chat.open #chatLog { opacity: 1; }
+  #chatRow { display: none; gap: 6px; margin-top: 6px; }
+  #chat.open #chatRow { display: flex; }
+  #chatInput { flex: 1; width: auto; font-size: 16px; padding: 8px 12px; text-align: left; }
+  #chatSend { font-size: 15px; padding: 8px 14px; box-shadow: none; }
+  #chatBtn { position: absolute; right: 14px; bottom: 14px; pointer-events: auto; font-size: 15px; padding: 8px 14px; box-shadow: none; background: #ffffff26; border: 2px solid #fff5; }
+  body.touch #chatBtn { right: 40px; bottom: 228px; width: 58px; height: 58px; border-radius: 50%; padding: 0; font-size: 22px; }
+  body.touch #chat { bottom: auto; top: 60px; left: 8px; }
+  body.touch #chatLog { max-height: 110px; font-size: 13px; }
   html, body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   .overlay { overflow-y: auto; }
   #touch { display: none; }
@@ -103,7 +116,12 @@
     <button id="btnJump" class="tbtn">Zıpla</button>
     <button id="btnSpecial" class="tbtn">Özel</button>
   </div>
-  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>Esc</kbd> fareyi bırak</div>
+  <div id="chat">
+    <div id="chatLog"></div>
+    <div id="chatRow"><input id="chatInput" maxlength="120" placeholder="Mesaj yaz..." autocomplete="off" enterkeyhint="send"><button id="chatSend">Gönder</button></div>
+  </div>
+  <button id="chatBtn" title="Sohbet (Enter)">💬</button>
+  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>
 </div>
 
 <script type="module" src="/game.js"></script>

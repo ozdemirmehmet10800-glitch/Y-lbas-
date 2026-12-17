@@ -386,6 +386,12 @@ class Avatar {
     if (this.carry) { this.root.remove(this.carry); this.carry = null; }
     if (color != null) { this.carry = giftMesh(color, gold); this.carry.position.y = 1.95; this.carry.scale.setScalar(0.9); this.root.add(this.carry); }
   }
+  say(text) {
+    if (this.bubble) { this.root.remove(this.bubble); this.bubble.material.map.dispose(); }
+    this.bubble = makeBubble(text); this.bubble.position.y = 2.6; this.root.add(this.bubble);
+    clearTimeout(this.bubbleT);
+    this.bubbleT = setTimeout(() => { if (this.bubble) { this.root.remove(this.bubble); this.bubble = null; } }, 5000);
+  }
   update(dt, t) {
     if (this.mixer) this.mixer.update(dt);
     if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
@@ -394,12 +400,26 @@ class Avatar {
   dispose() { scene.remove(this.root); }
 }
 
+function makeBubble(text) {
+  const cv = document.createElement('canvas'), g = cv.getContext('2d');
+  cv.width = 512; g.font = '28px Segoe UI, sans-serif';
+  const words = text.split(' '), lines = []; let line = '';
+  for (const w of words) { const tr = line ? line + ' ' + w : w; if (g.measureText(tr).width > 460 && line) { lines.push(line); line = w; } else line = tr; }
+  lines.push(line); lines.splice(4);
+  cv.height = 40 + lines.length * 36;
+  g.font = '28px Segoe UI, sans-serif';
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.roundRect(4, 4, 504, cv.height - 8, 22); g.fill();
+  g.fillStyle = '#1a1a2e'; g.textAlign = 'center'; g.textBaseline = 'top';
+  lines.forEach((l, i) => g.fillText(l, 256, 22 + i * 36));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, toneMapped: false }));
+  sp.scale.set(1.5, 1.5 * cv.height / 512, 1); sp.renderOrder = 11; sp.center.set(0.5, 0); return sp;
+}
 function makeLabel(text, isMe) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
   const g = cv.getContext('2d');
   g.fillStyle = isMe ? 'rgba(255,209,102,.9)' : 'rgba(0,0,0,.6)'; g.beginPath(); g.roundRect(8, 8, 240, 48, 20); g.fill();
   g.fillStyle = isMe ? '#222' : '#fff'; g.font = 'bold 28px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 33);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, toneMapped: false }));
   sp.scale.set(1.2, 0.3, 1); sp.renderOrder = 10; return sp;
 }
 
@@ -418,6 +438,7 @@ ws.onmessage = e => {
   else if (m.t === 'joined') startLocal(m.char, m.p);
   else if (m.t === 'snap') onSnap(m);
   else if (m.t === 'fx') onFx(m);
+  else if (m.t === 'chat') onChat(m);
 };
 ws.onclose = () => { $('status').textContent = 'Sunucu bağlantısı koptu. Sayfayı yenile.'; $('err').textContent = 'Sunucuya bağlanılamadı.'; };
 
@@ -496,6 +517,39 @@ function onFx(m) {
   }
 }
 
+// ---------------------------- Sohbet ----------------------------
+function chatLine(name, char, text) {
+  const d = document.createElement('div');
+  const b = document.createElement('b'); b.textContent = (CHARS[char]?.icon || '') + ' ' + name + ': ';
+  d.appendChild(b); d.appendChild(document.createTextNode(text));
+  const log = $('chatLog'); log.appendChild(d);
+  while (log.children.length > 30) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
+  $('chat').classList.add('recent'); clearTimeout(chatLine.t);
+  chatLine.t = setTimeout(() => $('chat').classList.remove('recent'), 8000);
+}
+function onChat(m) {
+  if (!joined) return;
+  chatLine(m.name, m.char, m.text);
+  const av = m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar;
+  av?.say(m.text);
+  if (m.id !== myId) beep(990, 0.06, 'sine');
+}
+function openChat() {
+  $('chat').classList.add('open');
+  if (document.pointerLockElement) document.exitPointerLock();
+  for (const k in keys) keys[k] = false;
+  $('chatInput').focus();
+}
+function closeChat() { $('chat').classList.remove('open'); $('chatInput').blur(); }
+function sendChat() {
+  const text = $('chatInput').value.trim();
+  if (text) send({ t: 'chat', text });
+  $('chatInput').value = ''; closeChat();
+}
+$('chatBtn').addEventListener('click', () => $('chat').classList.contains('open') ? closeChat() : openChat());
+$('chatSend').addEventListener('click', sendChat);
+
 // ---------------------------- Ses ----------------------------
 let actx = null;
 function ensureAudio() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); }
@@ -514,6 +568,12 @@ function jingle() { // Jingle Bells (halk ezgisi) ilk cümlesi
 // ---------------------------- Kontroller ----------------------------
 const keys = {};
 addEventListener('keydown', e => {
+  if (document.activeElement === $('chatInput')) {
+    if (e.key === 'Enter') { e.preventDefault(); sendChat(); }
+    else if (e.key === 'Escape') closeChat();
+    return;
+  }
+  if (e.key === 'Enter' && joined) { e.preventDefault(); openChat(); return; }
   keys[e.code] = true;
   if (e.code === 'KeyF') special();
   if (e.code === 'Space') { e.preventDefault(); jump(); }
@@ -557,7 +617,7 @@ const R = 55; // joystick yarıçapı (px)
 addEventListener('touchstart', e => {
   if (!joined) return;
   for (const t of e.changedTouches) {
-    if (t.target.closest('button')) continue;
+    if (t.target.closest('button, input, #chat')) continue;
     if (t.clientX < innerWidth * 0.45 && joy.id === null) {
       joy.id = t.identifier; joy.cx = t.clientX; joy.cy = t.clientY; joy.x = joy.y = 0;
       joyBase.style.left = (t.clientX - R) + 'px'; joyBase.style.top = (t.clientY - R) + 'px'; joyBase.classList.add('active');

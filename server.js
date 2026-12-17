@@ -71,7 +71,7 @@ function snapshot() {
 
 
 wss.on('connection', ws => {
-  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0, lastSpecial: 0 };
+  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0, lastSpecial: 0, lastChat: 0 };
   players.set(me.id, me);
   ws.send(JSON.stringify({ t: 'hello', id: me.id }));
 
@@ -105,6 +105,12 @@ wss.on('connection', ws => {
         me.carry = null;
         spawnGift();
       }
+    } else if (m.t === 'chat') {
+      const now = Date.now();
+      const text = String(m.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
+      if (!text || now - me.lastChat < 700) return;
+      me.lastChat = now;
+      broadcast({ t: 'chat', id: me.id, name: me.name, char: me.char, text });
     } else if (m.t === 'special') {
       const now = Date.now();
       if (now - me.lastSpecial < 4000) return;
