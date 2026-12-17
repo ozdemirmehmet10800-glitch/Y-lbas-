@@ -17,7 +17,7 @@ const feat = { yard: false, snow: false, hs: false, cellar: false }; // sunucu a
 const FEAT_NAMES = { yard: '🌲 Bahçe', snow: '❄️ Kartopu', hs: '🙈 Saklambaç', cellar: '🔦 Gizli bodrum' };
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
+  '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.mp3': 'audio/mpeg' };
 
 function serve(req, res) {
   let url = decodeURIComponent(req.url.split('?')[0]);
@@ -179,7 +179,7 @@ function hsStep(now) {
   const seeker = players.get(hs.seeker);
   if (!seeker || !seeker.joined) return endHs('Ebe oyundan çıktı, saklambaç bitti.');
   if (hs.phase === 'count') {
-    if (now >= hs.countEnd) { hs.phase = 'seek'; broadcast({ t: 'fx', kind: 'hs', text: `👀 ${displayName(seeker)} aramaya başladı!` }); }
+    if (now >= hs.countEnd) { hs.phase = 'seek'; broadcast({ t: 'fx', kind: 'hs', seek: true, text: `👀 ${displayName(seeker)} aramaya başladı!` }); } // seek: istemcide "sobe!" sesi
     return;
   }
   const hiders = joinedPlayers().filter(p => p !== seeker);

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
 
 // ------------------------------------------------------------------
 // Karakter tanımları. 3. karakter: public/models/karakter3.glb dosyasını koy.
@@ -959,7 +960,7 @@ function throwSnow() {
   const cid = ++cidN;
   spawnBall('c' + cid, p, v);
   send({ t: 'snow', p: p.map(n => +n.toFixed(3)), v: v.map(n => +n.toFixed(3)), cid });
-  beep(320, 0.05, 'triangle', 0, 0.08);
+  sfx('snow_throw', { vary: 0.08 }) || beep(320, 0.05, 'triangle', 0, 0.08);
 }
 
 // ---------------------------- Etkileşim (E tuşu / telefonda bağlam butonu) ----------------------------
@@ -989,9 +990,9 @@ function interaction() {
     }
   }
   if (feat.cellar && me.pos.y < 0.5 && Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
-    return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); beep(150, 0.3, 'square', 0, 0.06); } };
+    return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); sfx('trapdoor') || beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
-    return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true) };
+    return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => { teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true); sfx('trapdoor', { vol: 0.7, rate: 1.1 }); } };
   if (me.cup && !(me.avatar.sipT > 0)) return { btn: 'İç', text: `☕ ${COFFEES[me.cup]?.name || 'Kahve'} iç (${SIPS - (me.sips || 0)} yudum)`, act: sipCoffee };
   if (feat.yard && feat.snow && inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
   return null;
@@ -1132,38 +1133,56 @@ function big(text) { const b = $('big'); b.textContent = text; b.style.opacity =
 function onFx(m) {
   if (!joined) return;
   if (m.kind === 'msg') feed(m.text);
-  else if (m.kind === 'pickup') beep(880, 0.08, 'triangle');
+  else if (m.kind === 'pickup') sfx('pickup', { vol: 0.8 }) || beep(880, 0.08, 'triangle');
   else if (m.kind === 'stare') {
     if (me && Math.hypot(me.pos.x - m.p[0], me.pos.z - m.p[2]) < 8) {
       feed('Pencereden biri bakıyor... 👀');
-      beep(70, 1.6, 'sawtooth', 0, 0.06); beep(73, 1.6, 'sawtooth', 0.1, 0.05);
+      duck(5);
+      if (sfx('stare', { vol: 0.9 })) sfx('v_see', { at: 1.1, vol: 0.9 }); // Uzun Adam fısıldar: "Seni... görüyorum..."
+      else { beep(70, 1.6, 'sawtooth', 0, 0.06); beep(73, 1.6, 'sawtooth', 0.1, 0.05); }
     }
   }
-  else if (m.kind === 'deliver') { feed(m.text); addToPile(LCOL[Math.floor(Math.random() * 5)]); if (m.id === myId) { big(`+${m.value}`); jingle(); } }
+  else if (m.kind === 'deliver') {
+    feed(m.text); addToPile(LCOL[Math.floor(Math.random() * 5)]);
+    if (m.id === myId) {
+      big(`+${m.value}`);
+      if (sfx('deliver')) { if (m.value >= 3) sfx('v_hohoho', { at: 0.35 }); } // altın / gizli hediyede "Ho ho ho!"
+      else jingle();
+    } else sfx('deliver', { vol: 0.3 });
+  }
   else if (m.kind === 'special') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) { av.specialT = Math.min(av.specialDur || 1.2, 2.5); av.play('special', true); }
-    beep(220, 0.2, 'sawtooth');
+    sfx('special', { pos: m.id === myId ? null : av?.root.position }) || beep(220, 0.2, 'sawtooth');
   } else if (m.kind === 'hs') {
-    feed(m.text); big(m.end ? '🎉' : '🙈'); beep(m.end ? 880 : 520, 0.15, 'triangle'); beep(m.end ? 1100 : 660, 0.2, 'triangle', 0.12);
+    feed(m.text); big(m.end ? '🎉' : '🙈');
+    // başlarken düdük, ebe saymayı bitirince "Önüm arkam sağım solum sobe!", bitince kutlama
+    if (!sfx(m.end ? 'deliver' : m.seek ? 'v_sobe' : 'hs_start')) { beep(m.end ? 880 : 520, 0.15, 'triangle'); beep(m.end ? 1100 : 660, 0.2, 'triangle', 0.12); }
     if (m.end && me) { me.hidden = 0; }
   } else if (m.kind === 'found') {
-    feed(m.text); beep(990, 0.1, 'square', 0, 0.08);
+    feed(m.text); sfx('found') || beep(990, 0.1, 'square', 0, 0.08);
     if (m.id === myId) { big('👀 Bulundun!'); me.hidden = 0; }
   } else if (m.kind === 'chase') {
-    if (m.id === myId) { big('😱 Uzun Adam peşinde! KOŞ!'); beep(65, 1.2, 'sawtooth', 0, 0.09); beep(98, 1.2, 'sawtooth', 0.05, 0.06); }
+    if (m.id === myId) {
+      big('😱 Uzun Adam peşinde! KOŞ!'); duck(6);
+      if (sfx('chase')) sfx('v_chase', { at: 0.7 }); // "Kaçamazsın..."
+      else { beep(65, 1.2, 'sawtooth', 0, 0.09); beep(98, 1.2, 'sawtooth', 0.05, 0.06); }
+    }
     else feed(`😱 Uzun Adam ${m.name} peşinde!`);
   } else if (m.kind === 'caught') {
-    if (m.id === myId) { big('Uzun Adam seni yakaladı! 😵'); beep(55, 1.5, 'sawtooth', 0, 0.12); beep(110, 0.4, 'square', 0, 0.08); }
+    if (m.id === myId) { big('Uzun Adam seni yakaladı! 😵'); duck(4); if (!sfx('caught')) { beep(55, 1.5, 'sawtooth', 0, 0.12); beep(110, 0.4, 'square', 0, 0.08); } }
     else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i", Aga1: "Aga1'i", Aga2: "Aga2'yi", Aga3: "Aga3'ü" })[m.name] || m.name} yakaladı!`);
   } else if (m.kind === 'snow') {
     if (m.id === myId) { const b = balls.get('c' + m.cid); if (b) { balls.delete('c' + m.cid); balls.set(m.bid, b); } }
-    else spawnBall(m.bid, m.p, m.v);
+    else { spawnBall(m.bid, m.p, m.v); sfx('snow_throw', { pos: m.p, vary: 0.08 }); }
   } else if (m.kind === 'snowhit') {
     const b = balls.get(m.bid); if (b) { scene.remove(b.m); balls.delete(m.bid); }
     poof(new THREE.Vector3(...m.p), { n: 24, y: 0, speed: 1.2, color: 0xffffff, size: 0.09, add: false });
-    if (m.id === myId) { me.slowT = 2; big('❄️ Kartopu yedin!'); beep(200, 0.15, 'triangle'); }
-    else if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine'); }
+    if (m.id === myId) { me.slowT = 2; big('❄️ Kartopu yedin!'); sfx('snow_hit', { vary: 0.08 }) || beep(200, 0.15, 'triangle'); }
+    else {
+      sfx('snow_hit', { pos: m.p, vary: 0.08 });
+      if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine', 0.05, 0.08); }
+    }
   } else if (m.kind === 'coffee') {
     feed(m.text); if (m.id === myId) beep(660, 0.1, 'sine');
   } else if (m.kind === 'sip') {
@@ -1171,15 +1190,17 @@ function onFx(m) {
     if (av) av.sip();
     if (m.id === myId) { beep(260, 0.3, 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed('☕ Kahven bitti. Kafeden yenisini alabilirsin.'), SIP_DUR * 1000); }
   } else if (m.kind === 'feat') {
-    feed(m.text); beep(m.on ? 880 : 440, 0.12, 'triangle');
+    feed(m.text); sfx('feat', { rate: m.on ? 1 : 0.85 }) || beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
     if (m.test) feed(m.form ? `🧪 ${m.name} test için ${CHARS[m.form].icon} ${CHARS[m.form].name} kılığında` : `🧪 ${m.name} kendi hâline döndü`);
     else feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
-    beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1);
+    const tav = m.id === myId ? null : remotes.get(m.id)?.avatar;
+    if (!sfx('transform', { pos: tav?.root.position })) { beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1); }
   } else if (m.kind === 'stun') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) av.stunT = 1.2;
-    if (m.id === myId) { big('Sersemledin! 💫'); beep(140, 0.3, 'square'); }
+    if (m.id === myId) { big('Sersemledin! 💫'); sfx('stun') || beep(140, 0.3, 'square'); }
+    else sfx('stun', { pos: av?.root.position, vol: 0.7 });
   }
 }
 
@@ -1199,7 +1220,7 @@ function onChat(m) {
   chatLine(m.name, m.char, m.text);
   const av = m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar;
   av?.say(m.text);
-  if (m.id !== myId) beep(990, 0.06, 'sine');
+  if (m.id !== myId) sfx('chat', { vol: 0.6 }) || beep(990, 0.06, 'sine');
 }
 function openChat() {
   $('chat').classList.add('open');
@@ -1217,13 +1238,14 @@ $('chatBtn').addEventListener('click', () => $('chat').classList.contains('open'
 $('chatSend').addEventListener('click', sendChat);
 
 // ---------------------------- Ses ----------------------------
+// Asıl sesler ElevenLabs ile üretildi: sound.js (efektler, seslendirmeler, şömine/rüzgâr, müzik). beep() yedek: dosya yüklenmezse çalar.
 let actx = null;
-function ensureAudio() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); }
+function ensureAudio() { actx = initAudio(); }
 function beep(f, d, type = 'sine', at = 0, vol = 0.15) {
   if (!actx) return;
   const o = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + at;
   o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
-  o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + d);
+  o.connect(g).connect(sfxOut()); o.start(t0); o.stop(t0 + d);
 }
 function jingle() { // Jingle Bells (halk ezgisi) ilk cümlesi
   const E = 659, G = 784, C = 523, D = 587;
@@ -1308,7 +1330,7 @@ function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <=
 $('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
 function transform() { if (joined && FORM_OF[myChar] && me.avatar.specialT <= 0) send({ t: 'transform' }); }
 $('btnForm').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); transform(); }, { passive: false });
-function jump() { if (joined && !me.fly && me.grounded && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; me.grounded = false; beep(520, 0.08, 'sine'); } }
+function jump() { if (joined && !me.fly && me.grounded && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; me.grounded = false; sfx('jump', { vol: 0.45, vary: 0.1 }) || beep(520, 0.08, 'sine'); } }
 $('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); hold.up = true; jump(); }, { passive: false });
 $('btnJump').addEventListener('touchend', () => hold.up = false);
 $('btnDown').addEventListener('touchstart', e => { e.preventDefault(); hold.down = true; }, { passive: false });
@@ -1438,6 +1460,7 @@ function tick() {
     } else { me.vy -= GRAVITY * dt; me.pos.y += me.vy * dt; }
     me.grounded = false;
     if (me.pos.y <= ground && me.vy <= 0) { me.pos.y = ground; me.vy = 0; me.grounded = true; } // yükselirken kenara değersen zıplaman kesilmez
+    stepSounds(dt, me.grounded, anim === 'walk' || anim === 'run', anim === 'run', inYardP(me.pos) ? 'snow' : 'wood'); // 🔊 ayak sesleri
     if (av.specialT > 0) anim = 'special';
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
     if (anim !== 'special') av.play(anim);
@@ -1483,6 +1506,8 @@ function tick() {
   updateMonster(dt);
   updatePoofs(dt);
   updateBalls(dt);
+  // 🔊 şömine çıtırtısı, rüzgâr, müzik kısma (kafe de içeri sayılır)
+  updateAudio(dt, joined && me ? me.pos : null, !(joined && me) ? 'lobby' : inBasementP(me.pos) ? 'cellar' : inYardP(me.pos) ? 'yard' : 'house', fireLight.position);
   // Bodrumdayken dışarının ay ışığı içeri vurmasın
   const where = !me ? 0 : inCafeP(me.pos) ? 2 : inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4); // 0 ev/bahçe, 1 bodrum, 2 kafe
   moon.intensity += ([1.0, 0.05, 0.05][where] - moon.intensity) * k;
