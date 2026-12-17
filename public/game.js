@@ -11,7 +11,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 const CHARS = {
   1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme' },
   2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı' },
-  3: { name: '3. Karakter', icon: '🧑', file: '/models/karakter3.glb', special: 'Özel', desc: 'Senin seçeceğin karakter (models/karakter3.glb). Dosya eklenene kadar Enes modeliyle oynar.' },
+  3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
 };
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35;
@@ -362,7 +362,8 @@ class Avatar {
     const clips = gltf.animations;
     const find = k => clips.find(a => a.name.toLowerCase().includes(k));
     const walk = find('walk'), run = find('run');
-    const special = clips.find(a => a !== walk && a !== run);
+    const sk = CHARS[this.char].specialClip;
+    const special = (sk && find(sk)) || clips.find(a => a !== walk && a !== run);
     if (walk) this.actions.walk = this.mixer.clipAction(walk);
     if (run) this.actions.run = this.mixer.clipAction(run);
     if (special) { const a = this.mixer.clipAction(special); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.actions.special = a; this.specialDur = special.duration; }
@@ -429,9 +430,9 @@ function renderCards() {
   $('cards').innerHTML = [1, 2, 3].map(c => {
     const ch = CHARS[c];
     const t = taken.has(c), owner = (lastSnap?.players || []).find(p => p.char === c && p.id !== myId);
-    const desc = c === 3 && lastSnap?.hasChar3 ? 'Senin eklediğin karakter. Özel hareketi modelin 3. animasyonu.' : ch.desc;
+    const desc = ch.desc;
     return `<div class="card ${selChar === c ? 'sel' : ''} ${t ? 'taken' : ''}" data-c="${c}">
-      <div class="ico">${ch.icon}</div><b>${c === 3 && lastSnap?.hasChar3 ? 'Özel Karakter' : ch.name}</b>
+      <div class="ico">${ch.icon}</div><b>${ch.name}</b>
       <small>${desc}</small>${t ? `<small style="color:#ffd166;margin-top:6px">${owner.name} seçti</small>` : ''}</div>`;
   }).join('');
   for (const el of document.querySelectorAll('.card')) el.onclick = () => { const c = +el.dataset.c; if (!taken.has(c)) { selChar = c; renderCards(); } };

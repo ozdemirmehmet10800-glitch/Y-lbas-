@@ -39,7 +39,7 @@ const SPAWNS = [
   [4, -5.5], [8.5, -5.5], [6, -1], [3.5, -1.5], [9, -2.5],
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [3.4, 3.2],
 ];
-const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: '3. Karakter' };
+const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay' };
 const COLORS = [0xd62828, 0x2a9d8f, 0x3a86ff, 0x8338ec, 0xff006e, 0xf77f00];
 
 let players = new Map(); // id -> player
