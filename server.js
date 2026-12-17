@@ -25,7 +25,7 @@ function serve(req, res) {
   if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Bulunamadı'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 }
@@ -39,6 +39,7 @@ const SPAWNS = [
   [4, -5.5], [8.5, -5.5], [6, -1], [3.5, -1.5], [9, -2.5],
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [9.4, 6.4],
 ];
+const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: '3. Karakter' };
 const COLORS = [0xd62828, 0x2a9d8f, 0x3a86ff, 0x8338ec, 0xff006e, 0xf77f00];
 
 let players = new Map(); // id -> player
@@ -81,7 +82,7 @@ wss.on('connection', ws => {
       if (![1, 2, 3].includes(c)) return;
       if ([...players.values()].some(p => p.joined && p.char === c && p !== me))
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
-      me.name = String(m.name || 'Oyuncu').slice(0, 14); me.char = c; me.joined = true;
+      me.name = CHAR_NAMES[c]; me.char = c; me.joined = true;
       const start = [[-3, 0, 1], [-3, 0, -1], [-1.5, 0, 0]][c - 1];
       me.p = start.slice();
       ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p }));

@@ -365,20 +365,16 @@ function renderCards() {
   for (const el of document.querySelectorAll('.card')) el.onclick = () => { const c = +el.dataset.c; if (!taken.has(c)) { selChar = c; renderCards(); } };
 }
 renderCards();
-$('name').value = localStorage.getItem('yb_name') || '';
 $('joinBtn').onclick = () => {
-  const name = $('name').value.trim();
-  if (!name) return ($('err').textContent = 'Önce adını yaz!');
   if (!selChar) return ($('err').textContent = 'Bir karakter seç!');
-  localStorage.setItem('yb_name', name);
   $('err').textContent = ''; $('joinBtn').disabled = true;
   ensureAudio();
-  send({ t: 'join', name, char: selChar });
+  send({ t: 'join', char: selChar });
 };
 
 function startLocal(char, p) {
   joined = true; myChar = char;
-  me = { avatar: new Avatar(char, $('name').value.trim(), true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3() };
+  me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3() };
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
   lockPointer();
@@ -444,7 +440,6 @@ function jingle() { // Jingle Bells (halk ezgisi) ilk cümlesi
 // ---------------------------- Kontroller ----------------------------
 const keys = {};
 addEventListener('keydown', e => {
-  if (document.activeElement === $('name')) { if (e.key === 'Enter') $('joinBtn').click(); return; }
   keys[e.code] = true;
   if (e.code === 'KeyF' && joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' });
 });
