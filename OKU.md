@@ -22,7 +22,9 @@ Enes, Serenay ve Berkay. **T** tuşuyla (telefonda 🥋 / 🦊 butonu) istediği
 Ahri ve Lee Sin lobide ayrıca seçilmez. Modeller `public/models/` klasöründe (karakter1–karakter5; karakter5 = Lee Sin). Ahri'nin kuyruğunda Blender ile eklenmiş Tail_01–Tail_06 kemikleri var; kuyruk oyunda kodla sallanır.
 
 ### 🧪 Test karakterleri: Aga1, Aga2, Aga3
-Claude'un eklediği test karakterleri. Lobide alttaki küçük satırda durur. **Güncellemeler test edilirken Enes, Serenay ve Berkay değil bu üçü kullanılır.** Model dosyaları yok, kodla çizilirler (Aga1 turuncu 🟠, Aga2 yeşil 🟢, Aga3 mor 🟣). Özel hareketleri (**F**) dönerek zıplamak; dönüşmezler, admin değiller.
+Claude'un eklediği test karakterleri. Lobide alttaki küçük satırda durur. **Güncellemeler test edilirken Enes, Serenay ve Berkay değil bu üçü kullanılır.** Model dosyaları yok, kodla çizilirler (Aga1 turuncu 🟠, Aga2 yeşil 🟢, Aga3 mor 🟣). Özel hareketleri (**F**) dönerek zıplamak. **Aga1 admindir** (aşağıya bak). Aga2 ve Aga3 admin değil.
+
+**🎭 Karakter testi (sadece Aga1):** admin panelinin en altından Enes, Serenay, Berkay, Ahri ya da Lee Sin kılığına girer; 🟠 Aga1 düğmesi kendi hâline döndürür. Karakter güncellemeleri (model, animasyon, özel hareket) böyle denenir. Lobide gerçek karakterin yeri boş kalır, herkes onu "Aga1 (Enes)" gibi görür.
 
 ## Telefonda oynama
 Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır: kamera. "Koş" düğmesi koşmayı açar/kapatır, "Özel" düğmesi özel hareketi yapar. Yan çevirmek (yatay) daha rahat.
@@ -36,8 +38,8 @@ PSX paketleri lisansları yapay zekâ ile kullanımı yasakladığı için oyuna
 Evin dışında dolaşır, ara sıra bir pencerenin önünde durup içeri bakar. Oyunculara saldırmaz, onunla dövüşülmez.
 Model: `public/models/canavar.glb` (Karanlık projesi; temel model ve animasyonlar Quaternius CC0).
 
-## 👑 Admin: Berkay
-Berkay'ı seçen kişi admindir. **P** tuşu (telefonda 👑 butonu) admin panelini açar.
+## 👑 Admin: Berkay (ve test için Aga1)
+Berkay'ı seçen kişi admindir. Claude'un test karakteri Aga1 de admindir. **P** tuşu (telefonda 👑 butonu) admin panelini açar. Aşağıda "Berkay" yazan her şeyi Aga1 de yapabilir.
 
 **Oyun özellikleri** herkes için geçerlidir ve oyun açılınca hepsi kapalıdır. Berkay panelden istediğini açar ya da kapatır, herkese "👑 Berkay: ... açıldı" yazar.
 - 🌲 **Bahçe + Uzun Adam:** ön kapı açılır. Kapatınca kapı kapanır, bahçedekiler eve döner.

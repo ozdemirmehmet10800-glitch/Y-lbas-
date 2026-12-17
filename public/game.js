@@ -22,10 +22,13 @@ const CHARS = {
 };
 const TEST_CHARS = [6, 7, 8];
 const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
-// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: Berkay (admin) 👑 panelinden açar/kapatır.
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: adminler (Berkay, Aga1) 👑 panelinden açar/kapatır.
 // Açık/kapalı bilgisi sunucudan gelir (snapshot.feat).
 const feat = { yard: false, snow: false, hs: false, cellar: false };
-const ADMIN_CHAR = 3; // Berkay
+const ADMINS = [3, 6]; // Berkay + Aga1 (Claude'un test karakteri)
+const LOOK_CHAR = 6;   // 🧪 Aga1 admin panelinden Enes/Serenay/Berkay/Ahri/Lee Sin kılığına girer (karakter güncellemesi testi)
+// Görünen ad: dönüşmüşse yeni adı; kılığa girmiş test karakteri "Aga1 (Enes)" diye görünür, gerçek Enes'le karışmasın
+const lookName = p => (p.form ? (TEST_CHARS.includes(p.char) ? `${p.name} (${CHARS[p.form].name})` : CHARS[p.form].name) : p.name);
 const FLY_V = 5, FLY_MAX = 25; // admin uçuşu: dikey hız, en fazla yükseklik
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
@@ -579,11 +582,11 @@ class Avatar {
 }
 
 // Dönüşüm: oyuncunun avatarını başka bir karakter modeliyle değiştirir (yeni model yüklenince)
-function swapAvatar(h, char, isMe) {
+function swapAvatar(h, char, isMe, name = CHARS[char].name) {
   if (h.pending == null ? h.avatar.char === char : h.pending === char) return;
   if (h.avatar.char === char) { h.pending = null; return; }
   h.pending = char;
-  const nu = new Avatar(char, CHARS[char].name, isMe);
+  const nu = new Avatar(char, name, isMe);
   nu.root.visible = false;
   nu.ready.then(() => {
     if (h.pending !== char) { nu.dispose(); return; }
@@ -808,7 +811,8 @@ function startLocal(char, p) {
   setTimeout(() => { loadChar(4); loadChar(5); }, 2500); // dönüşüm modellerini önceden yükle (dönüşüm anında olsun)
   const f = FORM_OF[char];
   if (f) { document.body.classList.add('canform'); $('btnForm').textContent = CHARS[f].icon; setTimeout(() => feed(`${CHARS[f].icon} T tuşuyla ${CHARS[f].dat} dönüşebilirsin!`), 1500); }
-  if (char === ADMIN_CHAR) { document.body.classList.add('admin'); setTimeout(() => feed(TOUCH ? '👑 Adminsin! 👑 butonuyla admin panelini aç.' : '👑 Adminsin! P tuşuyla admin panelini aç.'), 2500); }
+  if (char === LOOK_CHAR) document.body.classList.add('looker'); // 🎭 karakter testi bölümü görünür
+  if (ADMINS.includes(char)) { document.body.classList.add('admin'); setTimeout(() => feed(TOUCH ? '👑 Adminsin! 👑 butonuyla admin panelini aç.' : '👑 Adminsin! P tuşuyla admin panelini aç.'), 2500); }
   lockPointer();
 }
 
@@ -838,13 +842,14 @@ function onSnap(s) {
     const look = p.form || p.char;
     if (p.id === myId) {
       me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true);
+      if (myChar === LOOK_CHAR) markLook(p.form);
       if (me.hideReq && performance.now() - me.hideReq < 600) continue; // sunucu henüz işlemedi
       me.hidden = p.hidden >= 0 ? p.hidden + 1 : 0; continue; // 0 = saklanmadı, n = SPOTS[n-1]
     }
     ids.add(p.id);
     let r = remotes.get(p.id);
-    if (!r) { r = { avatar: new Avatar(look, CHARS[look].name, false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
-    swapAvatar(r, look, false);
+    if (!r) { r = { avatar: new Avatar(look, lookName(p), false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
+    swapAvatar(r, look, false, lookName(p));
     r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0;
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
@@ -853,8 +858,8 @@ function onSnap(s) {
   // HUD
   $('timer').textContent = '🎄 Yılbaşı Hediye Avı';
   $('scores').innerHTML = '<div style="opacity:.7"><span>Oyuncu</span><span>🎁</span></div>' + [...s.players].sort((a, b) => b.score - a.score)
-    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.form || p.char].icon} ${esc(p.form ? CHARS[p.form].name : p.name)}</span><span>${p.score}</span></div>`).join('');
-  const nameOf = id => { const p = s.players.find(q => q.id === id); return p ? (p.form ? CHARS[p.form].name : p.name) : '?'; };
+    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.form || p.char].icon} ${esc(lookName(p))}</span><span>${p.score}</span></div>`).join('');
+  const nameOf = id => { const p = s.players.find(q => q.id === id); return p ? lookName(p) : '?'; };
   let st;
   if (hsState) {
     const hiders = s.players.length - 1, seeker = nameOf(hsState.seeker), iAmSeeker = hsState.seeker === myId;
@@ -914,7 +919,8 @@ function onFx(m) {
   } else if (m.kind === 'feat') {
     feed(m.text); beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
-    feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
+    if (m.test) feed(m.form ? `🧪 ${m.name} test için ${CHARS[m.form].icon} ${CHARS[m.form].name} kılığında` : `🧪 ${m.name} kendi hâline döndü`);
+    else feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
     beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1);
   } else if (m.kind === 'stun') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
@@ -1037,10 +1043,15 @@ $('btnJump').addEventListener('touchend', () => hold.up = false);
 $('btnDown').addEventListener('touchstart', e => { e.preventDefault(); hold.down = true; }, { passive: false });
 $('btnDown').addEventListener('touchend', () => hold.down = false);
 
-// ---------------------------- 👑 Admin paneli (sadece Berkay) ----------------------------
+// ---------------------------- 👑 Admin paneli (Berkay ve Aga1) ----------------------------
 const hold = { up: false, down: false }; // telefonda uçarken yüksel / alçal
 const POW_NAMES = { fly: '🕊️ Uçma', ghost: '👻 Duvardan geçme', fast: '⚡ Süper hız' };
-const isAdmin = () => joined && myChar === ADMIN_CHAR;
+const isAdmin = () => joined && ADMINS.includes(myChar);
+let shownLook = -1;
+function markLook(f) { // 🎭 Aga1'in şu anki kılığı panelde işaretli olsun
+  if (f === shownLook) return; shownLook = f;
+  document.querySelectorAll('#admin [data-look]').forEach(b => b.classList.toggle('on', +b.dataset.look === f));
+}
 function toggleAdmin(open = $('admin').classList.contains('hidden')) {
   if (!isAdmin() && open) return;
   $('admin').classList.toggle('hidden', !open);
@@ -1061,6 +1072,7 @@ $('admin').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !isAdmin()) return;
   if (b.dataset.feat) send({ t: 'feature', k: b.dataset.feat, on: !feat[b.dataset.feat] });
   else if (b.dataset.pow) setPower(b.dataset.pow, !me[b.dataset.pow]);
+  else if (b.dataset.look && myChar === LOOK_CHAR) send({ t: 'look', form: +b.dataset.look });
   else if (b.id === 'adminClose') toggleAdmin(false);
 });
 $('btnRun').addEventListener('touchstart', e => { e.preventDefault(); runOn = !runOn; $('btnRun').classList.toggle('on', runOn); }, { passive: false });

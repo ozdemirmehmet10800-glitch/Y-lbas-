@@ -93,6 +93,11 @@
   #admin button[data-feat].on::after, #admin button[data-pow].on::after { content: ' ✓'; }
   #admin small { opacity: .65; font-size: 12px; }
   #admin #adminClose { padding: 2px 10px; font-size: 14px; }
+  /* 🎭 Karakter testi: sadece Aga1 görür */
+  #admin .look { display: none; }
+  body.looker #admin .sec.look { display: block; }
+  body.looker #admin .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  #admin .looks button { padding: 6px 8px; font-size: 14px; }
   body.touch #admin { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); max-height: 92vh; overflow-y: auto; width: 250px; padding: 10px 12px; gap: 4px; }
   body.touch #admin button { font-size: 14px; padding: 6px 10px; }
   #btnDown { display: none; right: 212px; bottom: 120px; width: 64px; height: 64px; font-size: 26px; background: linear-gradient(#3a86ff, #1f5fc4); }
@@ -135,7 +140,7 @@
     <div class="cards" id="cards"></div>
     <button id="joinBtn">Eve Gir</button>
     <div class="err" id="err"></div>
-    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Enes Lee Sin'e, Serenay Ahri'ye dönüşür · <span data-f="snow"><kbd>Q</kbd> kartopu · </span><span data-f="cellar hs"><kbd>E</kbd> etkileşim · </span><span data-f="hs"><kbd>H</kbd> saklambaç · </span><kbd>P</kbd> admin paneli (Berkay) · fareyle kamerayı çevir</div>
+    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Enes Lee Sin'e, Serenay Ahri'ye dönüşür · <span data-f="snow"><kbd>Q</kbd> kartopu · </span><span data-f="cellar hs"><kbd>E</kbd> etkileşim · </span><span data-f="hs"><kbd>H</kbd> saklambaç · </span><kbd>P</kbd> admin paneli (Berkay, Aga1) · fareyle kamerayı çevir</div>
   </div>
 </div>
 
@@ -175,6 +180,12 @@
     <button data-pow="ghost">👻 Duvardan geçme</button>
     <button data-pow="fast">⚡ Süper hız</button>
     <small>Uçarken Boşluk yükselir, C alçalır (telefonda Zıpla / ⬇).</small>
+    <div class="sec look">🎭 Karakter testi (sadece Aga1): lobideki yerleri boş kalır</div>
+    <div class="looks look">
+      <button data-look="0">🟠 Aga1</button><button data-look="1">🧑 Enes</button>
+      <button data-look="2">👩🏾 Serenay</button><button data-look="3">🧔 Berkay</button>
+      <button data-look="4">🦊 Ahri</button><button data-look="5">🥋 Lee Sin</button>
+    </div>
   </div>
   <div id="blind"><div>🙈 Sen ebesin — gözlerini kapattın, sayıyorsun...</div><div id="blindN"></div><div style="font-size:16px;opacity:.7">Diğerleri saklanıyor. Sayma bitince bul onları!</div></div>
   <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> dönüşüm (Enes → Lee Sin, Serenay → Ahri) · <span data-f="snow"><kbd>Q</kbd>/tık kartopu (bahçede) · </span><span data-f="cellar hs"><kbd>E</kbd> etkileşim · </span><span data-f="hs"><kbd>H</kbd> saklambaç · </span><span class="adm"><kbd>P</kbd> admin paneli · </span><kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>

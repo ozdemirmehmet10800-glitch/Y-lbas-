@@ -10,8 +10,9 @@ const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const THREE_DIR = path.join(__dirname, 'node_modules', 'three');
 const MAX_GIFTS = 9;
-// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: Berkay (admin) oyunda 👑 panelinden açar/kapatır.
-const ADMIN_CHAR = 3; // Berkay
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: adminler (Berkay, Aga1) oyunda 👑 panelinden açar/kapatır.
+const ADMINS = [3, 6]; // Berkay + Aga1 (Claude'un test karakteri)
+const LOOK_CHAR = 6;   // 🧪 Aga1 admin panelinden Enes/Serenay/Berkay/Ahri/Lee Sin kılığına girer (karakter güncellemesi testi)
 const feat = { yard: false, snow: false, hs: false, cellar: false }; // sunucu açılınca hepsi kapalı
 const FEAT_NAMES = { yard: '🌲 Bahçe', snow: '❄️ Kartopu', hs: '🙈 Saklambaç', cellar: '🔦 Gizli bodrum' };
 
@@ -88,7 +89,8 @@ let hs = null;           // saklambaç durumu
 let nextSeeker = null;   // bir önceki saklambaçta ilk bulunan
 let balls = [], nextBall = 1;
 
-const displayName = p => (p.form ? CHAR_NAMES[p.form] : p.name);
+// Kılığa girmiş test karakteri "Aga1 (Enes)" diye görünür, gerçek Enes'le karışmasın
+const displayName = p => (p.form ? (TEST_CHARS.includes(p.char) ? `${p.name} (${CHAR_NAMES[p.form]})` : CHAR_NAMES[p.form]) : p.name);
 const joinedPlayers = () => [...players.values()].filter(p => p.joined);
 
 function spawnGift(pool = feat.yard ? [...SPAWNS, ...YARD_SPAWNS] : SPAWNS) {
@@ -242,6 +244,12 @@ wss.on('connection', ws => {
       me.lastForm = now;
       me.form = me.form ? 0 : FORM_OF[me.char];
       broadcast({ t: 'fx', kind: 'transform', id: me.id, name: me.name, char: me.char, form: me.form });
+    } else if (m.t === 'look') {
+      // 🧪 Aga1 kılık değiştirir (0 = kendi hâli). Lobideki Enes/Serenay/Berkay yerleri boş kalır.
+      const f = Number(m.form);
+      if (me.char !== LOOK_CHAR || ![0, 1, 2, 3, 4, 5].includes(f) || f === me.form || now - me.lastForm < 400) return;
+      me.lastForm = now; me.form = f;
+      broadcast({ t: 'fx', kind: 'transform', test: true, id: me.id, name: me.name, char: me.char, form: me.form });
     } else if (m.t === 'special') {
       if (now - me.lastSpecial < 4000 || me.hidden >= 0) return;
       me.lastSpecial = now;
@@ -254,8 +262,8 @@ wss.on('connection', ws => {
         }
       }
     } else if (m.t === 'feature') {
-      // 👑 sadece Berkay (admin) özellikleri açıp kapatabilir
-      if (me.char !== ADMIN_CHAR || !Object.prototype.hasOwnProperty.call(feat, m.k) || now - (me.lastFeat || 0) < 250) return;
+      // 👑 sadece adminler (Berkay, Aga1) özellikleri açıp kapatabilir
+      if (!ADMINS.includes(me.char) || !Object.prototype.hasOwnProperty.call(feat, m.k) || now - (me.lastFeat || 0) < 250) return;
       me.lastFeat = now;
       setFeature(m.k, !!m.on, me);
     } else if (m.t === 'snow') {
