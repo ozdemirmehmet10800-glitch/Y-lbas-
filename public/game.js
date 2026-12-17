@@ -206,7 +206,7 @@ lightString(2.15, 6.85, 9.85, 6.85, 40);
 const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.12, 10, 24), mat(0x1d6b3a)); wreath.position.set(-7.5, 1.9, 6.85); scene.add(wreath);
 const bow = box(0.25, 0.18, 0.05, 0xd62828, -7.5, 1.5, 6.8, { collide: false });
 
-// --- Dışarısı: çam ağaçları, ev çevresi
+// --- Dışarısı: kardan adam, çam ağaçları, ev çevresi
 function pine(x, z, s = 1) {
   const g = new THREE.Group(); g.position.set(x, 0, z); g.scale.setScalar(s);
   [[1.4, 1.6, 1.2], [1.1, 1.4, 2.1], [0.7, 1.2, 2.9]].forEach(([r, h, y]) => {
@@ -219,6 +219,18 @@ for (let i = 0; i < 28; i++) {
   const a = Math.random() * Math.PI * 2, d = 16 + Math.random() * 18;
   pine(Math.cos(a) * d, Math.sin(a) * d, 0.8 + Math.random() * 0.9);
 }
+
+function snowmanMesh() {
+  const g = new THREE.Group(); const w = mat(0xffffff, { roughness: 0.6 });
+  [[0.5, 0.5], [0.36, 1.25], [0.26, 1.8]].forEach(([r, y]) => { const s = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), w); s.position.y = y; s.castShadow = true; g.add(s); });
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, 8), mat(0xff7f11)); nose.rotation.x = Math.PI / 2; nose.position.set(0, 1.8, 0.3); g.add(nose);
+  [-0.09, 0.09].forEach(x => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.03), mat(0x111111)); e.position.set(x, 1.88, 0.23); g.add(e); });
+  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.3, 16), mat(0x111111)); hat.position.y = 2.12; g.add(hat);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 16), mat(0x111111)); brim.position.y = 1.98; g.add(brim);
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.07, 8, 20), mat(0xd62828)); scarf.rotation.x = Math.PI / 2; scarf.position.y = 1.58; g.add(scarf);
+  return g;
+}
+const outsideSnowman = snowmanMesh(); outsideSnowman.position.set(-13, 0, 3); outsideSnowman.rotation.y = Math.PI / 2; scene.add(outsideSnowman);
 
 // --- Kar yağışı (ev dışında)
 const SNOW_N = 2500;
