@@ -10,6 +10,7 @@ import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai 
 import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
+import { addYard2, forestSpot, YARD } from './yard2.js'; // 🏡 çatı, ağaç ev, çardak, otobüs durağı, köy (bahçe genişledi)
 
 // ------------------------------------------------------------------
 // Karakter tanımları. 3. karakter: public/models/karakter3.glb dosyasını koy.
@@ -82,7 +83,7 @@ const CAFE_SPAWN = new THREE.Vector3(0, 0, CAFE.z2 - 1.8), CAFE_EXIT = new THREE
 const COUNTER_Z = CAFE.z1 + 1.4;                           // tezgâhın önü
 const COFFEES = { tk: { name: 'Türk kahvesi', x: -2 }, latte: { name: 'Latte', x: 0 }, amer: { name: 'Americano', x: 2 } };
 const SIPS = 3, SIP_DUR = 2.0;                             // bir kahve 3 yudum, bir yudum 2 sn
-const YARD_X = 18, YARD_Z = 15;                         // çit
+const YARD_X = YARD.x, YARD_Z = YARD.z;                 // çit (yard2.js: x ±30, z ±15)
 const BASE = { x1: -4, x2: 4, z1: 42, z2: 48 };          // bodrum odası
 const TRAPDOOR = new THREE.Vector3(9.0, 0, -5.3);         // mutfaktaki gizli kapak
 const LADDER = new THREE.Vector3(-3, 0, 42.5);            // bodrum merdiveni
@@ -360,7 +361,7 @@ const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 // Çitin dışında çam ormanı (manzara)
 for (let i = 0; i < 34; i++) {
   const a = rnd() * PI * 2, d = 23 + rnd() * 13;
-  nature('Pine_' + (1 + (i % 5)), Math.cos(a) * d, Math.sin(a) * d, 7 + rnd() * 5, rnd() * 6);
+  nature('Pine_' + (1 + (i % 5)), ...forestSpot(Math.cos(a) * d, Math.sin(a) * d), 7 + rnd() * 5, rnd() * 6); // yeni bahçe/yol/köy alanından dışarı
 }
 // Bahçenin içinde: birkaç çam, kaya ve çalı (arkalarına saklanıp kartopu atılır)
 for (const [x, z, h] of [[-15, -11.5, 6], [15.5, 11.5, 6.5], [15, -6.5, 5.5], [-16, 8.5, 6], [6, 13, 5]]) {
@@ -375,6 +376,7 @@ for (const [name, x, z, h] of [['Rock_Medium_1', -12, -12.8, 1.1], ['Rock_Medium
   }));
 }
 addDecor({ scene, prop, nature, mat, colliders, solidProps, propLoads, WALL_TOP, LCOL, CAFE, snowmanMesh, giftMesh }); // 🎄 props.js
+addYard2({ scene, camera, colliders, solidProps, WALL_TOP, getMe: () => me, inHouseP }); // 🏡 yard2.js
 setTimeout(() => Promise.allSettled(propLoads).then(() => { const t0 = performance.now(); refineColliders(); refineColliders.ms = performance.now() - t0; })); // bütün eşyalar (kafe dahil) yüklenince üst yüzeyleri ölç
 
 // --- Çit (bahçe sınırı)

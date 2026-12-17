@@ -72,11 +72,24 @@ Ev, kafe ve bahçe yeni eşyalarla süslendi:
 
 Her eşyaya çarpılır. Kızağın, bankın, taburelerin, odun yığınının, kayaların ve çiçek saksılarının üstüne zıplanır. Lambalara, ağaçlara, şeker kamışlarına, fındıkkıranlara ve kardan adama çıkılmaz. Bar taburelerine ve banka oturulur. Kod `public/props.js` içinde; çoğu eşya dosyasız, kodla çizilir.
 
+## 🏡 Genişleyen bahçe: çatı, ağaç ev, çardak, otobüs durağı, köy
+Bahçe doğuya ve batıya genişledi: çit artık x ±30, z ±15.
+- **Çatı:** Kiremitli, karlı, çatı pencereli, bacalı, ampullü ve tepesinde yıldız var. Evin içindeyken gizlenir, gökyüzü ve havai fişekler görünür.
+- **Ağaç ev** (doğu): Güneydeki merdivenden yürüyerek çıkılır (zıplamak gerekmez). Balkonun korkulukları zıplasan da düşürmez. Balkonun doğu ucunda bir klozet var. Arkada süslü büyük bir çam duruyor.
+- **Çardak** (batı): Üstü karlı ve yeşillikli. Ortada yanan bir ateş var, içine girilmez. İki bank ve iki koltukta oturulur. Batı kenarında "Sıcak Kahve · Tatlılar" standı var.
+- **Otobüs durağı** (güneydoğu köşe): Bankında oturulur. Çitteki "LUNAPARK" kemerinin önünde otobüse binilir. Otobüs çitin dışında, yolda bekler.
+- **Köy:** Yolun karşısında ışıklı pencereli, karlı çatılı evler var. Yalnızca manzaradır, gidilemez.
+
+Her şey kodla çizildi ve az çizim çağrısıyla çalışıyor. Ampuller kalite ayarına bağlı: Düşük'te gizlenir. Kod `public/yard2.js` içinde. Dışa aktarılanlar:
+- `SPOTS`: stand ürün noktaları, klozet, durak, otobüs
+- `ZONES`: Uzun Adam'ın giremeyeceği bölgeler
+- `makeBus()`: lunaparkta da kullanılan otobüs modeli
+
 ## ⚙️ Görüntü kalitesi ve FPS
 Sol üstteki ⚙️ düğmesi (telefonda alt sırada) kalite panelini açar: **Otomatik**, **Yüksek**, **Orta**, **Düşük**. Seçim tarayıcıda kalır. Panelden **FPS göstergesi** açılırsa ekranın üst ortasında kare hızı ve geçerli seviye görünür.
 - **Yüksek:** keskin görüntü (piksel oranı 2'ye kadar), yumuşak ve büyük gölgeler, bütün kar, bütün süsler, kenar yumuşatma.
 - **Orta:** piksel oranı en fazla 1.25, basit gölge (1024, iki karede bir yenilenir), karın %60'ı, çit dışındaki ağaçlar yok, görüş biraz kısa.
-- **Düşük:** daha düşük çözünürlük, gölge yok, karın %30'u, ışık zincirleri ve lamba haleleri yok, görüş kısa. Zayıf bilgisayar ve telefonlar için.
+- **Düşük:** daha düşük çözünürlük, gölge yok, karın %30'u, ışık zincirleri, lamba haleleri, köy ve çatı/çardak/ağaç ev süsleri (sarmalar, sarmaşık, buzlar, toplar) yok, görüş kısa. Zayıf bilgisayar ve telefonlar için.
 - **Otomatik** (varsayılan): bilgisayarda Yüksek'ten, telefonda Orta'dan başlar. Kare hızı 4 saniye boyunca 40'ın altında kalırsa bir kademe düşer. Hızlıysa oturum başına bir kez bir kademe yükselmeyi dener. Bir kez düştüyse o oturumda bir daha yükselmez. Düştüğü seviye bir sonraki açılışta hatırlanır.
 - Kenar yumuşatma yalnızca sayfa yenilenince değişir.
 
@@ -85,7 +98,10 @@ Her seviyede çalışan hızlandırmalar (görüntü aynı kalır):
 - Yüzlerce yılbaşı ampulü tek çizimde çizilir.
 - Yalnızca bulunduğun bölgenin (ev, kafe ya da bodrum) lambaları açıktır.
 - Küçük süsler gölge düşürmez.
-- Kafede ve bodrumda ay gölgesi yenilenmez.
+- Kafede, bodrumda ve lunaparkta ay gölgesi yenilenmez.
+- Bahçe dışındayken (bodrum, kafe, lunapark) bahçenin nesneleri, çamlar ve başka odaların eşyaları çizilmez. Lunaparkta görüş 60 m'dir.
+- Uzak çamlar (Yüksek'te 40 m, Orta'da 26 m, Düşük'te 12 m ötesi) birkaç koniden oluşan basit bir gövdeyle, hepsi tek çizimde çizilir.
+- Yalnızca bahçede görünen yeni bir kök nesne `props.js` içindeki `OUTDOOR` listesine eklenebilir. Kalite ayarına bağlı bir süs ise `DECOR_EXTRA` listesine eklenir. Ayrıntı için `quality.js` dosyasının başına bakın.
 
 Bunlarla çizim çağrısı evde 1524'ten 454'e, bahçede 2057'den 555'e, kafede 1024'ten 58'e indi. Kod `public/quality.js` içinde. Diğer kodlar geçerli seviyeyi `document.body.dataset.quality` alanından okur, değişimleri `yh-quality` olayıyla duyar.
 

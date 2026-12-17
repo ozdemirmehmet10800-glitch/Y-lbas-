@@ -5,11 +5,13 @@
 //  - Nokta ışıklar yalnızca bulunduğun bölgede (ev+bahçe / kafe / bodrum) açık: her piksel 8 yerine 2–5 ışık hesaplar.
 //  - Duvar ve ağaç ampulleri (~300 ayrı küre) tek çizimde, yanıp sönmeleri aynen sürer.
 //  - Parlayan süsler ve çok küçük nesneler gölge düşürmez. Kafede ve bodrumda ay gölgesi yenilenmez.
+//  - Bahçe dışındayken (bodrum, kafe, lunapark) bahçenin nesneleri (OUTDOOR) ve çamlar çizilmez.
+//  - Uzak çamlar (sisin içi) ~40 üçgenlik basit bir gövdeyle, hepsi tek çizimde; yakındakiler asıl model.
 // Diğer dosyalarla sözleşme: document.body.dataset.quality = 'low' | 'medium' | 'high' (otomatikte o an uygulanan),
 // her değişimde window'a 'yh-quality' olayı ({ detail: { level } }).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DECOR_EXTRA } from './props.js';
+import { DECOR_EXTRA, OUTDOOR } from './props.js';
 
 const KEY = 'yh-quality', AUTO_KEY = 'yh-quality-auto', CAP_KEY = 'yh-quality-cap', FPS_KEY = 'yh-fps';
 const LEVELS = ['low', 'medium', 'high'];
@@ -48,7 +50,7 @@ export function initQuality(deps) {
   Promise.allSettled(deps.propLoads).then(() => { mergeProps(); trimShadows(); instanceBulbs(); });
   hookFrame();
   buildUI();
-  if (location.search.includes('debug')) window.yhq = { get level() { return level; }, get mode() { return mode; }, setLevel: v => choose(v), apply, get shadowEvery() { return SPEC[level].every; }, onCamera: cullLights, stats, auto };
+  if (location.search.includes('debug')) window.yhq = { get level() { return level; }, get mode() { return mode; }, setLevel: v => choose(v), apply, get shadowEvery() { return SPEC[level].every; }, onCamera: cam => { cullLights(cam); updatePines(cam, true); }, stats, auto, pines: () => pines };
 }
 
 // ---------------------------------------------------------------- seviyeyi uygula
@@ -67,7 +69,7 @@ function apply(lv, first = false) {
   snowGeo.setDrawRange(0, Math.round(SNOW_N * s.snow));
   for (const { o, lvl } of DECOR_EXTRA) o.visible = s.extra >= lvl;
   if (scene.fog) { scene.fog.near = s.fog[0]; scene.fog.far = s.fog[1]; }
-  camera.far = s.far; camera.updateProjectionMatrix();
+  camera.far = lastRegion === 3 ? Math.min(s.far, LUNA_FAR) : s.far; camera.updateProjectionMatrix();
   document.body.dataset.quality = lv;
   dispatchEvent(new CustomEvent('yh-quality', { detail: { level: lv } }));
   if (mode === 'auto') set(AUTO_KEY, lv);
@@ -87,7 +89,8 @@ function mergeProps() {
   for (const o of scene.children) {
     if (!/^(Prop_|Structure_)/.test(o.name) || !o.visible) continue;
     o.updateMatrixWorld(true);
-    const reg = regionOf(o.position.z);
+    const reg = regionOf(o.position.x, o.position.z);
+    if (reg === 3) continue; // lunapark eşyaları B4'te kalır
     let ok = true;
     o.traverse(m => { if (m.isMesh) for (const x of [].concat(m.material)) if (!x.isMeshStandardMaterial || x.map || x.transparent) ok = false; });
     if (!ok) continue; // dokulu ya da saydam malzemeli eşya: olduğu gibi kalsın
@@ -112,7 +115,7 @@ function mergeProps() {
     geos.forEach(g => g.dispose());
     mesh.name = 'merged_props_' + k; mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false; mesh.updateMatrix();
-    scene.add(mesh);
+    scene.add(mesh); regional(mesh, +k);
   }
   D.renderer.shadowMap.needsUpdate = true;
 }
@@ -120,6 +123,7 @@ function mergeProps() {
 function trimShadows() {
   const { scene } = D, ws = new THREE.Vector3();
   for (const top of scene.children) {
+    if (isLunaRoot(top)) continue;
     let avatar = false; top.traverse(o => { if (o.isSkinnedMesh || o.isSprite) avatar = true; });
     if (avatar && top.isGroup) continue; // karakterler (etiketli) ve canavar olduğu gibi kalır
     top.traverse(o => {
@@ -140,6 +144,7 @@ const bulbSets = [];
 function instanceBulbs() {
   const { scene } = D, buckets = new Map();
   for (const top of scene.children) {
+    if (isLunaRoot(top)) continue; // dönme dolabın ampulleri dönerken yerinde kalmasın
     let avatar = false; top.traverse(o => { if (o.isSkinnedMesh || o.isSprite) avatar = true; });
     if (avatar && top.isGroup) continue;
     top.traverse(o => {
@@ -148,16 +153,18 @@ function instanceBulbs() {
       const r = +o.geometry.parameters.radius.toFixed(3);
       if (r > 0.12) return; // yalnızca ampul boyu
       o.updateMatrixWorld(true);
-      if (!buckets.has(r)) buckets.set(r, []);
-      buckets.get(r).push(o);
+      const key = r + '|' + regionOf(o.matrixWorld.elements[12], o.matrixWorld.elements[14]); // bölge başına ayrı küme
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(o);
     });
   }
   const mx = new THREE.Matrix4();
-  for (const [r, list] of buckets) {
+  for (const [key, list] of buckets) {
+    const [r, reg] = key.split('|').map(Number);
     if (list.length < 8) continue;
-    const im = new THREE.InstancedMesh(new THREE.SphereGeometry(r, 8, 6), new THREE.MeshBasicMaterial(), list.length);
+    const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(r, 0), new THREE.MeshBasicMaterial(), list.length); // 20 üçgen (küre 80): ışıyan renkte fark görünmez
     list.forEach((o, i) => { im.setMatrixAt(i, o.matrixWorld); im.setColorAt(i, o.material.emissive); o.visible = false; });
-    im.name = 'bulbs_' + r; im.matrixAutoUpdate = false; im.computeBoundingSphere(); scene.add(im);
+    im.name = 'bulbs_' + r + '_' + reg; im.matrixAutoUpdate = false; im.computeBoundingSphere(); scene.add(im); regional(im, reg);
     bulbSets.push({ im, list });
   }
 }
@@ -174,14 +181,23 @@ function syncBulbs() {
 }
 
 // ---------------------------------------------------------------- her kare: ışık ayıklama, gölge, FPS ölçümü
-const regionOf = z => z < -60 ? 2 : z > 30 ? 1 : 0; // 0 ev+bahçe, 1 bodrum, 2 kafe
+// 0 ev+bahçe, 1 bodrum, 2 kafe, 3 lunapark (x > 60; B4'ün odası x 100..140)
+const LUNA_X = 60, LUNA_FAR = 60; // lunaparktayken görüş 60 m (karşı köşe ~60 m): ev, bahçe ve orman çizilmez
+const regionOf = (x, z) => x > LUNA_X ? 3 : z < -60 ? 2 : z > 30 ? 1 : 0;
+const isLunaRoot = o => /^lunapark$/i.test(o.name); // B4'ün kökü: birleştirilmez, ampulleri ve gölgeleri ellenmez
 let lights = null, lastRegion = -1;
+// birleştirilmiş eşyalar ve ampul kümeleri (bu dosyanın yarattıkları): yalnızca kendi bölgelerindeyken çizilir (odalar kapalı)
+const REGIONAL = [];
+function regional(o, reg) { REGIONAL.push({ o, reg }); o.visible = lastRegion < 0 || reg === lastRegion; }
 function cullLights(cam) { // yalnızca kameranın bulunduğu bölgenin nokta ışıkları (bölge değişince bir kez gölgelendirici derlenir)
-  const { scene } = D, r = regionOf(cam.position.z);
+  const { scene } = D, r = regionOf(cam.position.x, cam.position.z);
   if (!lights) { lights = []; scene.traverse(o => { if (o.isPointLight || o.isSpotLight) lights.push(o); }); }
   if (r === lastRegion) return; lastRegion = r;
+  if (cam === D.camera) { const f = r === 3 ? Math.min(SPEC[level].far, LUNA_FAR) : SPEC[level].far; if (cam.far !== f) { cam.far = f; cam.updateProjectionMatrix(); } }
   const wp = new THREE.Vector3();
-  for (const l of lights) { l.getWorldPosition(wp); l.visible = regionOf(wp.z) === r; }
+  for (const l of lights) { l.getWorldPosition(wp); l.visible = regionOf(wp.x, wp.z) === r; }
+  for (const o of OUTDOOR) o.visible = r === 0; // bahçeye ait kökler (yard2, çit ampulleri, ağaçlar)
+  for (const { o, reg } of REGIONAL) o.visible = reg === r;
 }
 let frame = 0, lastT = 0;
 const stats = { fps: 0, ms: 0 };
@@ -211,11 +227,59 @@ function hookFrame() {
     if (cam !== camera) return; // yalnızca oyunun kendi karesi
     const now = performance.now(), dt = lastT ? (now - lastT) / 1000 : 0; lastT = now;
     if (dt) { stats.ms += (dt * 1000 - stats.ms) * 0.1; auto.push(dt); fpsTick(dt); }
-    cullLights(cam); if (bulbSets.length) syncBulbs();
+    cullLights(cam); updatePines(cam); if (bulbSets.length) syncBulbs();
     frame++;
-    const indoor = regionOf(cam.position.z) !== 0; // kafe ve bodrumda ay neredeyse sönük: gölge haritası beklesin
+    const indoor = regionOf(cam.position.x, cam.position.z) !== 0; // kafe, bodrum ve lunaparkta ay gölgesi yenilenmez
     if (R.shadowMap.enabled) R.shadowMap.needsUpdate = !indoor && frame % SPEC[level].every === 0;
   };
+}
+
+// ---------------------------------------------------------------- uzak çamlar: basit gövde (tek çizim)
+// Orman çamları 1.6–5 bin üçgen (34 tanesi ~120 bin). Bu mesafeden uzaktakiler (sisin içinde) 3 koni + gövdeden oluşan kopyayla
+// çizilir; hepsi tek InstancedMesh. Asıl modeller yalnızca gizlenir (başka kod çamların görünürlüğüne dokunmuyor).
+const PINE_LOD = { high: 40, medium: 26, low: 12 };
+const pines = []; let pineIM = null, pineGeo = null, pineMat = null, pineTick = 0, pineOut = null;
+function makePineGeo() { // taban (0,0,0), yükseklik 1, genişlik 1
+  const parts = [], put = (g, hex, y) => {
+    g.translate(0, y, 0); g = g.toNonIndexed(); g.deleteAttribute('uv');
+    const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3)); parts.push(g);
+  };
+  put(new THREE.CylinderGeometry(0.05, 0.07, 0.16, 5, 1, true), 0x4a3424, 0.08);
+  for (const [y, h, r, c] of [[0.12, 0.42, 0.5, 0x23452d], [0.4, 0.36, 0.38, 0x284f33], [0.63, 0.37, 0.25, 0x2d5638]]) put(new THREE.ConeGeometry(r, h, 7, 1, true), c, y + h / 2);
+  put(new THREE.ConeGeometry(0.13, 0.12, 7, 1, true), 0xdfe8f0, 0.94); // tepede kar
+  return mergeGeometries(parts);
+}
+function scanPines() { // çamlar sonradan yüklenir: yeni gelenleri ekle
+  const { scene } = D; let added = false;
+  for (const o of scene.children) {
+    if (o.userData.pineLod || !/^Pine_/.test(o.children[0]?.name || '')) continue;
+    o.userData.pineLod = true; o.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(o), sz = b.getSize(new THREE.Vector3()), w = Math.max(sz.x, sz.z), x = (b.min.x + b.max.x) / 2, z = (b.min.z + b.max.z) / 2;
+    pines.push({ o, x, z, r: w / 2, m: new THREE.Matrix4().compose(new THREE.Vector3(x, b.min.y, z), new THREE.Quaternion(), new THREE.Vector3(w, sz.y, w)) });
+    added = true;
+  }
+  if (!added) return;
+  if (pineIM) scene.remove(pineIM);
+  pineGeo ||= makePineGeo(); pineMat ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  pineIM = new THREE.InstancedMesh(pineGeo, pineMat, pines.length); pineIM.name = 'pine_lod'; pineIM.count = 0; pineIM.frustumCulled = false;
+  scene.add(pineIM);
+}
+function updatePines(cam, force = false) {
+  const out = regionOf(cam.position.x, cam.position.z) !== 0;
+  const changed = out !== pineOut; pineOut = out;
+  if (!force && !changed && ++pineTick % 15) return; // 15 karede bir yeter (kamera yavaş yer değiştirir); bölge değişince hemen
+  if (force || pineTick % 120 === 0) scanPines();   // çamlar sonradan yüklenir
+  if (!pineIM) return;
+  const d = PINE_LOD[level], { x: cx, z: cz } = cam.position;
+  let n = 0;
+  for (const p of pines) {
+    const far = Math.hypot(p.x - cx, p.z - cz) - p.r > d;
+    p.o.visible = !out && !far;
+    if (!out && far) pineIM.setMatrixAt(n++, p.m);
+  }
+  pineIM.count = n; pineIM.instanceMatrix.needsUpdate = true;
 }
 
 // ---------------------------------------------------------------- arayüz: ⚙️ düğmesi, panel, FPS göstergesi

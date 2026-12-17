@@ -10,6 +10,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Kalite ayarına göre gizlenebilen süsler (quality.js okur): lvl 1 → Orta ve Yüksekte, lvl 2 → yalnızca Yüksekte görünür
 export const DECOR_EXTRA = [];
+// Yalnızca bahçede görünen kök nesneler: kamera bodrum, kafe ya da lunaparktayken quality.js hepsini gizler
+export const OUTDOOR = [];
 
 export function addDecor({ scene, prop, nature, mat, colliders, solidProps, propLoads, WALL_TOP, LCOL, CAFE, snowmanMesh, giftMesh }) {
   const PI = Math.PI;
@@ -265,16 +267,16 @@ export function addDecor({ scene, prop, nature, mat, colliders, solidProps, prop
       const n = Math.round(Math.hypot(x2 - x1, z2 - z1) / step);
       for (let i = 0; i <= n; i++) { const t = i / n; pts.push([x1 + (x2 - x1) * t, y - Math.sin((t * n % 4) / 4 * PI) * sag, z1 + (z2 - z1) * t]); }
     };
-    const FX = 17.93, FZ = 14.93; // çit rayının hemen içi
+    const FX = 29.93, FZ = 14.93; // çit rayının hemen içi (bahçe yard2.js ile x ±30'a genişledi)
     line(-FX, -FZ, FX, -FZ, 1.02, 0.5, 0.06); line(-FX, FZ, FX, FZ, 1.02, 0.5, 0.06);
     line(-FX, -FZ + 0.5, -FX, FZ - 0.5, 1.02, 0.5, 0.06); line(FX, -FZ + 0.5, FX, FZ - 0.5, 1.02, 0.5, 0.06);
     const HX = 10.16, HZ = 7.16; // evin dış yüzü, duvarın tepesine yakın
     line(-HX, -HZ, HX, -HZ, 2.72, 0.45, 0.08); line(-HX, HZ, HX, HZ, 2.72, 0.45, 0.08);
     line(-HX, -HZ + 0.45, -HX, HZ - 0.45, 2.72, 0.45, 0.08); line(HX, -HZ + 0.45, HX, HZ - 0.45, 2.72, 0.45, 0.08);
-    const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 5), new THREE.MeshBasicMaterial({ toneMapped: false }), pts.length);
+    const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.05, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), pts.length); // 20 üçgen (küre 48): ışıyan renkte fark görünmez
     const mx = new THREE.Matrix4(), base = pts.map((_, i) => new THREE.Color(LCOL[i % LCOL.length]));
     pts.forEach((p, i) => { im.setMatrixAt(i, mx.makeTranslation(...p)); im.setColorAt(i, base[i]); });
-    im.frustumCulled = false; scene.add(im); DECOR_EXTRA.push({ o: im, lvl: 1 });
+    im.computeBoundingSphere(); const fence = new THREE.Group(); fence.add(im); scene.add(fence); OUTDOOR.push(fence); DECOR_EXTRA.push({ o: im, lvl: 1 });
     const dim = new THREE.Color();
     return step => { // her adımda üçte biri söner
       for (let i = 0; i < pts.length; i++) im.setColorAt(i, (i + step) % 3 === 0 ? dim.copy(base[i]).multiplyScalar(0.18) : base[i]);
@@ -313,10 +315,10 @@ export function addDecor({ scene, prop, nature, mat, colliders, solidProps, prop
   { const s = place(snowmanMesh(), 14.2, 0, 4.6, -PI / 2); s.scale.setScalar(0.62); colliders.push([13.88, 4.28, 14.52, 4.92, 1.4]); } // doğuda küçük kardan adam
   // --- Kış ağaçları (çıplak) ve kayalar
   for (const [n, x, z, h, r] of [['DeadTree_3', 16.7, -13.5, 5.5, 1], ['DeadTree_1', -16.7, 13.4, 5, 2.5], ['DeadTree_1', 16.8, 8.8, 4.5, 4]]) {
-    nature(n, x, z, h, r); block(x, z, 0.3);
+    nature(n, x, z, h, r).then(o => OUTDOOR.push(o)); block(x, z, 0.3);
   }
-  const outside = new THREE.Group(); scene.add(outside); DECOR_EXTRA.push({ o: outside, lvl: 2 }); // çitin dışı: yalnızca Yüksekte
-  for (const [n, x, z, h, r] of [['DeadTree_1', -21, -6, 6, 0], ['DeadTree_3', 21, 4, 6.5, 1.5], ['DeadTree_1', -8, 20.5, 5.5, 3], ['DeadTree_3', 10, -20.5, 6, 4.5], ['DeadTree_3', 20, -16, 5.5, 2], ['DeadTree_1', -19.5, 16, 6, 5.5]])
+  const outside = new THREE.Group(), outRoot = new THREE.Group(); outRoot.add(outside); scene.add(outRoot); OUTDOOR.push(outRoot); DECOR_EXTRA.push({ o: outside, lvl: 2 }); // çitin dışı: yalnızca Yüksekte
+  for (const [n, x, z, h, r] of [['DeadTree_1', -33, -6, 6, 0], ['DeadTree_3', 33, 4, 6.5, 1.5], ['DeadTree_1', -8, -20.5, 5.5, 3], ['DeadTree_3', 10, -20.5, 6, 4.5], ['DeadTree_3', 20, -16.5, 5.5, 2], ['DeadTree_1', -33.5, 12, 6, 5.5]])
     nature(n, x, z, h, r).then(o => { o.traverse(c => (c.castShadow = false)); outside.add(o); }); // sadece manzara (gölgesiz: hız)
   for (const [x, z, h] of [[-5, -13.6, 0.9], [13.9, 13.6, 1.0]])
     propLoads.push(nature('Rock_Medium_3', x, z, h, x).then(o => { o.updateMatrixWorld(true); solid(o, 0.1); }));

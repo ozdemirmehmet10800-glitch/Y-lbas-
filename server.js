@@ -49,6 +49,7 @@ const COFFEES = { tk: '☕ Türk kahvesi', latte: '☕ Latte', amer: '☕ Americ
   baklava: '🍯 Baklava', lokum: '🍬 Lokum', kurabiye: '🍪 Zencefilli kurabiye', pasta: '🍰 Yılbaşı pastası', pamuk: '🍭 Pamuk şeker', elma: '🍎 Elma şekeri' };
 const SHOP_ZONES = { // 🍰 ürün alınabilen yerler: her bölge tek satır (çardak standı, lunapark stantları buraya eklenir)
   cafe: p => inCafe(p) && (Math.abs(p[2] - COUNTER_Z) < 1.6 || p[0] > 3.5),
+  gazebo: p => feat.yard && p[0] > -24.7 && p[0] < -22.5 && Math.abs(p[2]) < 2.4, // 🔥 çardak standının önündeki şerit (tezgâh x -25.4..-24.6, z ±2; müşteri doğuda, ateş -22)
 };
 const SIPS = 3;                   // bir kahve 3 yudum
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -63,7 +64,8 @@ const SPAWNS = [
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [3.4, 3.2],
 ];
 // bahçe (canavarın dolaştığı yer!): sadece bahçe açıkken
-const YARD_SPAWNS = [[-14.5, 12], [14.5, -12], [15.5, 6.5], [-15.5, -7], [3, 12.5], [7.5, -12], [-8, -12.5], [16.5, -2], [-3, -12.5], [-15.5, 0.5]];
+const YARD_SPAWNS = [[-14.5, 12], [14.5, -12], [15.5, 6.5], [-15.5, -7], [3, 12.5], [7.5, -12], [-8, -12.5], [16.5, -2], [-3, -12.5], [-15.5, 0.5],
+  [-27.5, 10], [-27, -11], [27.5, 2], [20, 11], [-14.5, -13.5], [28, -13]]; // 🌳 genişleyen bahçe (B2 planı, çit x ±30)
 const SECRET_SPOT = [2.6, 46.6]; // bodrumdaki gizli hediye
 const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri', 5: 'Lee Sin', 6: 'Aga1', 7: 'Aga2', 8: 'Aga3' };
 // 🧪 Claude'un test karakterleri: güncellemeler Enes/Serenay/Berkay yerine bunlarla denenir
@@ -464,7 +466,7 @@ function ballsStep(dt) {
   for (let i = balls.length - 1; i >= 0; i--) {
     const b = balls[i];
     b.v[1] -= 9.8 * dt; b.p[0] += b.v[0] * dt; b.p[1] += b.v[1] * dt; b.p[2] += b.v[2] * dt; b.t += dt;
-    if (b.p[1] <= 0 || b.t > 4 || inHouse(b.p) || Math.abs(b.p[0]) > 19 || Math.abs(b.p[2]) > 16) { balls.splice(i, 1); continue; }
+    if (b.p[1] <= 0 || b.t > 4 || inHouse(b.p) || Math.abs(b.p[0]) > 31 || Math.abs(b.p[2]) > 16) { balls.splice(i, 1); continue; }
     for (const o of players.values()) {
       if (!o.joined || o.id === b.owner || o.hidden >= 0) continue;
       const dy = b.p[1] - (o.p[1] || 0);
@@ -503,7 +505,7 @@ function monsterMove(tx, tz, speed, dt) { // hedefe yürür, eve girmeden duvar 
   if (blocked(nx, nz)) {
     if (!blocked(nx, m.z)) nz = m.z; else if (!blocked(m.x, nz)) nx = m.x; else { nx = m.x; nz = m.z; }
   }
-  m.x = Math.max(-17.5, Math.min(17.5, nx)); m.z = Math.max(-14.5, Math.min(14.5, nz)); m.r = Math.atan2(dx, dz);
+  m.x = Math.max(-29.5, Math.min(29.5, nx)); /* 🌳 çit x ±30 */ m.z = Math.max(-14.5, Math.min(14.5, nz)); m.r = Math.atan2(dx, dz);
   return false;
 }
 function backToPath() {
