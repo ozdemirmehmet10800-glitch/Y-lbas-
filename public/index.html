@@ -41,7 +41,7 @@
   #feed div { background: #0008; padding: 5px 12px; border-radius: 8px; animation: fade 4s forwards; }
   @keyframes fade { 0%,75% { opacity: 1 } 100% { opacity: 0 } }
   #startBtn { position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); pointer-events: auto; }
-  #help { position: absolute; bottom: 14px; left: 14px; font-size: 13px; opacity: .75; background: #0007; padding: 8px 12px; border-radius: 10px; line-height: 1.6; }
+  #help { position: absolute; bottom: 14px; left: 14px; font-size: 13px; opacity: .75; background: #0007; padding: 8px 12px; border-radius: 10px; line-height: 1.6; max-width: 360px; }
   #endList { font-size: 24px; margin: 20px 0; line-height: 1.7; }
   #big { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); font-size: 60px; font-weight: 900; text-shadow: 0 0 20px #000; opacity: 0; transition: opacity .3s; }
   #chat { position: absolute; left: 14px; bottom: 70px; width: min(380px, 60vw); pointer-events: auto; }
@@ -72,6 +72,18 @@
   #btnForm { display: none; right: 128px; bottom: 124px; width: 64px; height: 64px; font-size: 28px; background: linear-gradient(#8ecbff, #4a6fd1); }
   body.canform #btnForm { display: block; }
   #btnRun.on { background: linear-gradient(#2a9d8f, #1b6e64); }
+  #btnAct { display: none; right: 120px; bottom: 200px; width: 64px; height: 64px; font-size: 15px; background: linear-gradient(#e9f4ff, #9cc3ea); color: #12304f; }
+  .xon { display: none; } body.extras .xon { display: inline; } body.extras .xoff { display: none; }
+  body:not(.extras) #hsBtn { display: none !important; }
+  #hsBtn { position: absolute; right: 14px; bottom: 62px; pointer-events: auto; font-size: 15px; padding: 8px 14px; box-shadow: none; background: #ffffff26; border: 2px solid #fff5; }
+  body.touch #hsBtn { right: auto; left: 12px; bottom: 215px; font-size: 13px; padding: 6px 10px; }
+  #prompt { display: none; position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); background: #000b; padding: 8px 16px; border-radius: 12px; font-size: 16px; white-space: nowrap; }
+  body.touch #prompt { bottom: 300px; font-size: 14px; white-space: normal; max-width: 80vw; text-align: center; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 20; }
+  #fade.on { opacity: 1; }
+  #blind { position: fixed; inset: 0; background: #05060ff2; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; z-index: 15; font-size: 26px; text-align: center; }
+  #blind.on { display: flex; }
+  #blindN { font-size: 90px; font-weight: 900; }
   #joyHint { position: absolute; left: 24px; bottom: 160px; font-size: 13px; opacity: .7; max-width: 140px; }
   @media (max-width: 700px), (max-height: 500px) {
     h1 { font-size: 28px; }
@@ -97,11 +109,11 @@
 <div id="lobby" class="overlay">
   <div class="panel">
     <h1>🎄 Yılbaşı Hediye Avı 🎁</h1>
-    <div class="sub">Evin her yerine dağılmış hediyeleri bul, ağacın altına götür! En çok hediyeyi taşıyan kazanır.</div>
+    <div class="sub"><span class="xoff">Evin her yerine dağılmış hediyeleri bul, ağacın altına götür! En çok hediyeyi taşıyan kazanır.</span><span class="xon">Evde ve karlı bahçede hediyeleri bul, ağacın altına götür! Bahçede Uzun Adam dolaşıyor, dikkat et... Evde gizli bir oda da var. 🤫</span></div>
     <div class="cards" id="cards"></div>
     <button id="joinBtn">Eve Gir</button>
     <div class="err" id="err"></div>
-    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Serenay Ahri'ye dönüşür · fareyle kamerayı çevir</div>
+    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Enes Lee Sin'e, Serenay Ahri'ye dönüşür · <span class="xon"><kbd>Q</kbd> kartopu · <kbd>E</kbd> etkileşim · <kbd>H</kbd> saklambaç · </span>fareyle kamerayı çevir</div>
   </div>
 </div>
 
@@ -118,15 +130,20 @@
     <button id="btnJump" class="tbtn">Zıpla</button>
     <button id="btnSpecial" class="tbtn">Özel</button>
     <button id="btnForm" class="tbtn">🦊</button>
+    <button id="btnAct" class="tbtn">❄️</button>
   </div>
   <div id="chat">
     <div id="chatLog"></div>
     <div id="chatRow"><input id="chatInput" maxlength="120" placeholder="Mesaj yaz..." autocomplete="off" enterkeyhint="send"><button id="chatSend">Gönder</button></div>
   </div>
   <button id="chatBtn" title="Sohbet (Enter)">💬</button>
-  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> Ahri'ye dönüş (Serenay) · <kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>
+  <button id="hsBtn" title="Saklambaç (H)">🙈 Saklambaç</button>
+  <div id="prompt"></div>
+  <div id="blind"><div>🙈 Sen ebesin — gözlerini kapattın, sayıyorsun...</div><div id="blindN"></div><div style="font-size:16px;opacity:.7">Diğerleri saklanıyor. Sayma bitince bul onları!</div></div>
+  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> dönüşüm (Enes → Lee Sin, Serenay → Ahri) · <span class="xon"><kbd>Q</kbd>/tık kartopu (bahçede) · <kbd>E</kbd> etkileşim · <kbd>H</kbd> saklambaç · </span><kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>
 </div>
 
+<div id="fade"></div>
 <script type="module" src="/game.js"></script>
 </body>
 </html>

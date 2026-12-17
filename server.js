@@ -9,8 +9,10 @@ const { WebSocketServer } = require('ws');
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const THREE_DIR = path.join(__dirname, 'node_modules', 'three');
-const ROUND_TIME = 180; // saniye
 const MAX_GIFTS = 9;
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum. Şimdilik KAPALI.
+// Açmak için burada VE public/game.js'te EXTRAS = true yap.
+const EXTRAS = false;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json' };
@@ -33,120 +35,252 @@ function serve(req, res) {
 const server = http.createServer(serve);
 const wss = new WebSocketServer({ server });
 
-// Hediyelerin çıkabileceği noktalar (ev içindeki boş alanlar)
+// ---------------- Dünya bölgeleri (istemcide de aynı) ----------------
+// Ev: x -10..10, z -7..7. Bahçe: çitle çevrili x -18..18, z -15..15. Gizli bodrum: z 42..48 (uzakta, merdivenle gidilir)
+const inHouse = p => p[0] > -10.2 && p[0] < 10.2 && p[2] > -7.2 && p[2] < 7.2;
+const inBasement = p => p[2] > 38;
+const inYard = p => !inHouse(p) && !inBasement(p);
+const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const INSIDE_RESPAWN = [-1.5, 0, -2.5];   // canavar yakalayınca buraya döner
+const SEEKER_START = [-5.5, 0, -2.2];     // saklambaçta ebe burada sayar
+
+// Hediyelerin çıkabileceği noktalar (ev içi + bahçe)
 const SPAWNS = [
   [-1.5, -5.8], [-8.5, 2], [-4, 5.8], [0.8, 4], [-1, -1.5], [-6.5, 1.2], [0.8, -3.5], [-8.8, 6],
   [4, -5.5], [8.5, -5.5], [6, -1], [3.5, -1.5], [9, -2.5],
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [3.4, 3.2],
+  // bahçe (canavarın dolaştığı yer!)
+  ...(EXTRAS ? [[-14.5, 12], [14.5, -12], [15.5, 6.5], [-15.5, -7], [3, 12.5], [7.5, -12], [-8, -12.5], [16.5, -2], [-3, -12.5], [-15.5, 0.5]] : []),
 ];
-const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri' };
-const FORM_OF = { 2: 4 }; // Serenay -> Ahri
+const SECRET_SPOT = [2.6, 46.6]; // bodrumdaki gizli hediye
+const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri', 5: 'Lee Sin' };
+const FORM_OF = { 1: 5, 2: 4 }; // Enes -> Lee Sin, Serenay -> Ahri
 const COLORS = [0xd62828, 0x2a9d8f, 0x3a86ff, 0x8338ec, 0xff006e, 0xf77f00];
+
+// Saklambaç: saklanma yerleri (istemciye 'hello' ile gönderilir)
+const HIDE_SPOTS = [
+  { n: 'yatağın altı', x: 8.5, z: 5.6 },
+  { n: 'şifonyerin içi', x: 2.6, z: 5.4 },
+  { n: 'mutfak dolabı', x: 5.5, z: -6.5 },
+  { n: 'salon perdesinin arkası', x: -9.6, z: 0 },
+  { n: 'salon perdesinin arkası', x: -6, z: 6.6 },
+  { n: 'mutfak perdesinin arkası', x: 9.6, z: -3 },
+  { n: 'yatak odası perdesinin arkası', x: 9.6, z: 3.5 },
+  { n: 'yatak odası perdesinin arkası', x: 6, z: 6.6 },
+  { n: 'kanepenin arkası', x: -3, z: 4.1 },
+  { n: 'yılbaşı ağacının arkası', x: -8.9, z: -6.0 },
+  { n: 'kardan adamın arkası', x: -14, z: 3 },
+  { n: 'çalılığın içi', x: 16, z: 2.5 },
+  { n: 'bodrumdaki fıçıların arkası', x: -3, z: 47.2 },
+];
+const HS_COUNT = 15000; // ebenin sayma süresi (ms)
 
 let players = new Map(); // id -> player
 let gifts = [];
 let nextId = 1, nextGift = 1;
-let phase = 'play';
+let secretAt = 0;        // gizli hediye bu zamandan sonra yeniden çıkar
+let hs = null;           // saklambaç durumu
+let nextSeeker = null;   // bir önceki saklambaçta ilk bulunan
+let balls = [], nextBall = 1;
 
-function hasChar3() { return fs.existsSync(path.join(PUB, 'models', 'karakter3.glb')); }
+const displayName = p => (p.form ? CHAR_NAMES[p.form] : p.name);
+const joinedPlayers = () => [...players.values()].filter(p => p.joined);
 
-function spawnGift(at) {
+function spawnGift() {
   const free = SPAWNS.filter(s => !gifts.some(g => Math.hypot(g.p[0] - s[0], g.p[2] - s[1]) < 1));
-  const s = at || free[Math.floor(Math.random() * free.length)] || SPAWNS[0];
-  const gold = !at && Math.random() < 0.15;
-  gifts.push({ id: nextGift++, p: [s[0] + (at ? 0 : (Math.random() - .5) * .6), 0, s[1] + (at ? 0 : (Math.random() - .5) * .6)],
+  const s = free[Math.floor(Math.random() * free.length)] || SPAWNS[0];
+  const gold = Math.random() < 0.15;
+  gifts.push({ id: nextGift++, p: [s[0] + (Math.random() - .5) * .6, 0, s[1] + (Math.random() - .5) * .6],
     color: gold ? 0xffd700 : COLORS[Math.floor(Math.random() * COLORS.length)], gold, value: gold ? 3 : 1 });
+}
+function topUpGifts() { while (gifts.filter(g => !g.secret).length < MAX_GIFTS) spawnGift(); }
+function secretCheck(now) {
+  if (now < secretAt || !joinedPlayers().length) return;
+  if (gifts.some(g => g.secret) || [...players.values()].some(p => p.carry?.secret)) return;
+  gifts.push({ id: nextGift++, p: [SECRET_SPOT[0], 0, SECRET_SPOT[1]], color: 0x9b5de5, gold: true, value: 5, secret: true });
+}
+function dropGift(o) {
+  if (!o.carry) return;
+  const g = o.carry; o.carry = null;
+  gifts.push({ ...g, p: [o.p[0] + (Math.random() - .5), 0, o.p[2] + (Math.random() - .5)] });
 }
 
 function broadcast(msg) {
   const s = JSON.stringify(msg);
   for (const c of wss.clients) if (c.readyState === 1) c.send(s);
 }
+function tp(p, pos, fade) { p.p = pos.slice(); if (p.ws.readyState === 1) p.ws.send(JSON.stringify({ t: 'tp', p: pos, fade: !!fade })); }
 
 function snapshot() {
-  return { t: 'snap', phase, hasChar3: hasChar3(),
-    players: [...players.values()].filter(p => p.joined).map(p => ({ id: p.id, name: p.name, char: p.char,
-      p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false, score: p.score, form: p.form || 0 })),
-    gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold })),
-    monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim } };
+  const now = Date.now();
+  return { t: 'snap', hasChar3: true,
+    players: joinedPlayers().map(p => ({ id: p.id, name: p.name, char: p.char,
+      p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false,
+      score: p.score, form: p.form || 0, hidden: p.hidden })),
+    gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold, secret: !!g.secret })),
+    monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim },
+    hs: hs && { seeker: hs.seeker, phase: hs.phase, left: Math.max(0, Math.ceil((hs.countEnd - now) / 1000)), found: hs.found } };
 }
 
+// ---------------- Saklambaç ----------------
+function startHs(by) {
+  if (hs) return;
+  const js = joinedPlayers();
+  if (js.length < 2) { by.ws.send(JSON.stringify({ t: 'fx', kind: 'msg', text: 'Saklambaç için en az 2 oyuncu lazım.' })); return; }
+  const seeker = js.find(p => p.id === nextSeeker) || js[Math.floor(Math.random() * js.length)];
+  hs = { seeker: seeker.id, phase: 'count', countEnd: Date.now() + HS_COUNT, found: [] };
+  for (const p of js) p.hidden = -1;
+  tp(seeker, SEEKER_START, true);
+  broadcast({ t: 'fx', kind: 'hs', text: `🙈 Saklambaç başladı! Ebe: ${displayName(seeker)}. ${HS_COUNT / 1000} saniye içinde saklanın!` });
+}
+function endHs(text, next) {
+  hs = null; nextSeeker = next ?? null;
+  for (const p of players.values()) p.hidden = -1;
+  broadcast({ t: 'fx', kind: 'hs', text, end: true });
+}
+function hsStep(now) {
+  if (!hs) return;
+  const seeker = players.get(hs.seeker);
+  if (!seeker || !seeker.joined) return endHs('Ebe oyundan çıktı, saklambaç bitti.');
+  if (hs.phase === 'count') {
+    if (now >= hs.countEnd) { hs.phase = 'seek'; broadcast({ t: 'fx', kind: 'hs', text: `👀 ${displayName(seeker)} aramaya başladı!` }); }
+    return;
+  }
+  const hiders = joinedPlayers().filter(p => p !== seeker);
+  if (!hiders.length) return endHs('Saklanacak kimse kalmadı, saklambaç bitti.');
+  for (const h of hiders) {
+    if (hs.found.includes(h.id)) continue;
+    if (dist2(h.p, seeker.p) < (h.hidden >= 0 ? 1.8 : 1.3)) {
+      hs.found.push(h.id); h.hidden = -1;
+      broadcast({ t: 'fx', kind: 'found', id: h.id, text: `👀 Bulundu: ${displayName(h)}` });
+    }
+  }
+  if (hiders.every(h => hs.found.includes(h.id))) {
+    const first = players.get(hs.found[0]);
+    endHs(`🎉 Herkes bulundu! Sıradaki ebe: ${first ? displayName(first) : '?'}`, hs.found[0]);
+  }
+}
 
 wss.on('connection', ws => {
-  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0, lastSpecial: 0, lastChat: 0, form: 0, lastForm: 0 };
+  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0,
+    lastSpecial: 0, lastChat: 0, form: 0, lastForm: 0, hidden: -1, lastSnow: 0, lastHs: 0 };
   players.set(me.id, me);
-  ws.send(JSON.stringify({ t: 'hello', id: me.id }));
+  ws.send(JSON.stringify({ t: 'hello', id: me.id, spots: HIDE_SPOTS }));
 
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
+    const now = Date.now();
     if (m.t === 'join') {
       const c = Number(m.char);
       if (![1, 2, 3].includes(c)) return; // Ahri (4) seçilmez, Serenay dönüşür
       if ([...players.values()].some(p => p.joined && p.char === c && p !== me))
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
-      me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.joined = true;
+      me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.hidden = -1; me.joined = true;
       const start = [[-3, 0, 1], [-3, 0, -1], [-1.5, 0, 0]][c - 1];
       me.p = start.slice();
       ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p }));
-      while (gifts.length < MAX_GIFTS) spawnGift();
+      topUpGifts();
       broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
     } else if (!me.joined) return;
+    else if (!EXTRAS && ['snow', 'hs_start', 'hs_stop', 'hide', 'unhide'].includes(m.t)) return; // kapalı özellikler
     else if (m.t === 'state') {
-      if (Array.isArray(m.p) && m.p.length === 3) me.p = m.p.map(Number);
+      if (me.hidden >= 0) return; // saklanan oyuncu yerinden kıpırdamaz
+      if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite)) me.p = m.p.map(Number);
       me.r = Number(m.r) || 0; me.anim = String(m.anim || 'idle').slice(0, 10);
-    } else if (m.t === 'pickup' && !me.carry) {
+    } else if (m.t === 'pickup' && !me.carry && !hs) {
       const i = gifts.findIndex(g => g.id === m.id);
       if (i >= 0 && Math.hypot(gifts[i].p[0] - me.p[0], gifts[i].p[2] - me.p[2]) < 2) {
         me.carry = gifts[i]; gifts.splice(i, 1);
+        if (me.carry.secret) { secretAt = now + 45000; broadcast({ t: 'fx', kind: 'msg', text: `💎 ${displayName(me)} gizli hediyeyi buldu!` }); }
         ws.send(JSON.stringify({ t: 'fx', kind: 'pickup' }));
       }
-    } else if (m.t === 'deliver' && me.carry) {
+    } else if (m.t === 'deliver' && me.carry && !hs) {
       if (Math.hypot(me.p[0] - TREE[0], me.p[2] - TREE[1]) < 2.8) {
-        me.score += me.carry.value;
-        broadcast({ t: 'fx', kind: 'deliver', id: me.id, value: me.carry.value, text: `${me.name} +${me.carry.value} 🎁` });
+        const g = me.carry;
+        me.score += g.value;
+        broadcast({ t: 'fx', kind: 'deliver', id: me.id, value: g.value, text: `${displayName(me)} +${g.value} ${g.secret ? '💎' : '🎁'}` });
         me.carry = null;
-        spawnGift();
+        if (!g.secret) spawnGift();
       }
     } else if (m.t === 'chat') {
-      const now = Date.now();
       const text = String(m.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
       if (!text || now - me.lastChat < 700) return;
       me.lastChat = now;
-      broadcast({ t: 'chat', id: me.id, name: me.form ? CHAR_NAMES[me.form] : me.name, char: me.form || me.char, text });
+      broadcast({ t: 'chat', id: me.id, name: displayName(me), char: me.form || me.char, text });
     } else if (m.t === 'transform') {
-      // Serenay istediği zaman Ahri'ye dönüşür / geri döner
-      const now = Date.now();
+      // Enes Lee Sin'e, Serenay Ahri'ye istediği zaman dönüşür / geri döner
       if (!FORM_OF[me.char] || now - me.lastForm < 800) return;
       me.lastForm = now;
       me.form = me.form ? 0 : FORM_OF[me.char];
       broadcast({ t: 'fx', kind: 'transform', id: me.id, name: me.name, char: me.char, form: me.form });
     } else if (m.t === 'special') {
-      const now = Date.now();
-      if (now - me.lastSpecial < 4000) return;
+      if (now - me.lastSpecial < 4000 || me.hidden >= 0) return;
       me.lastSpecial = now;
       broadcast({ t: 'fx', kind: 'special', id: me.id });
       for (const o of players.values()) {
-        if (o === me || !o.joined) continue;
-        if (Math.hypot(o.p[0] - me.p[0], o.p[2] - me.p[2]) < 2.3) {
-          if (o.carry) { const g = o.carry; o.carry = null; gifts.push({ ...g, p: [o.p[0] + (Math.random() - .5), 0, o.p[2] + (Math.random() - .5)] }); }
+        if (o === me || !o.joined || o.hidden >= 0) continue;
+        if (dist2(o.p, me.p) < 2.3) {
+          dropGift(o);
           broadcast({ t: 'fx', kind: 'stun', id: o.id, by: me.id });
         }
       }
+    } else if (m.t === 'snow') {
+      // kartopu: sadece bahçede, saniyede ~1 tane
+      if (!inYard(me.p) || me.hidden >= 0 || now - me.lastSnow < 700) return;
+      if (!Array.isArray(m.p) || !Array.isArray(m.v) || m.p.length !== 3 || m.v.length !== 3) return;
+      const p = m.p.map(Number), v = m.v.map(Number);
+      if (![...p, ...v].every(Number.isFinite) || dist2(p, me.p) > 2 || Math.hypot(...v) > 22) return;
+      me.lastSnow = now;
+      const b = { id: nextBall++, owner: me.id, p, v, t: 0 };
+      balls.push(b);
+      broadcast({ t: 'fx', kind: 'snow', id: me.id, bid: b.id, cid: m.cid, p, v });
+    } else if (m.t === 'hs_start') {
+      if (now - me.lastHs < 1000) return; me.lastHs = now;
+      startHs(me);
+    } else if (m.t === 'hs_stop') {
+      if (!hs || now - me.lastHs < 1000) return; me.lastHs = now;
+      endHs(`${displayName(me)} saklambacı bitirdi.`);
+    } else if (m.t === 'hide') {
+      const s = HIDE_SPOTS[m.i];
+      if (!hs || !s || me.id === hs.seeker || hs.found.includes(me.id) || me.hidden >= 0) return;
+      if (dist2(me.p, [s.x, 0, s.z]) > 2.2) return;
+      dropGift(me);
+      me.hidden = m.i; tp(me, [s.x, 0, s.z]);
+    } else if (m.t === 'unhide') {
+      me.hidden = -1;
     }
   });
   ws.on('close', () => {
     if (me.carry) gifts.push({ ...me.carry, p: me.p.slice() });
     players.delete(me.id);
     if (me.joined) broadcast({ t: 'fx', kind: 'msg', text: `${me.name} ayrıldı.` });
-    if (![...players.values()].some(p => p.joined)) gifts = [];
+    if (!joinedPlayers().length) { gifts = []; balls = []; hs = null; }
   });
 });
 
 const TREE = [-7.5, -4.5]; // ağacın x,z konumu (istemcide de aynı)
 
-// ---------------- Canavar (Uzun Adam): evin dışında dolaşır, ara sıra pencereden bakar ----------------
-// Ev: x -10..10, z -7..7. Canavar evin 2,5 m dışındaki dikdörtgen yolda yürür.
-// w: pencere -> [bakma noktası x, z, yüz yönü]
+// ---------------- Kartopları (sunucuda uçar, isabeti sunucu belirler) ----------------
+function ballsStep(dt) {
+  for (let i = balls.length - 1; i >= 0; i--) {
+    const b = balls[i];
+    b.v[1] -= 9.8 * dt; b.p[0] += b.v[0] * dt; b.p[1] += b.v[1] * dt; b.p[2] += b.v[2] * dt; b.t += dt;
+    if (b.p[1] <= 0 || b.t > 4 || inHouse(b.p) || Math.abs(b.p[0]) > 19 || Math.abs(b.p[2]) > 16) { balls.splice(i, 1); continue; }
+    for (const o of players.values()) {
+      if (!o.joined || o.id === b.owner || o.hidden >= 0) continue;
+      const dy = b.p[1] - (o.p[1] || 0);
+      if (Math.abs(b.p[0] - o.p[0]) < 0.5 && Math.abs(b.p[2] - o.p[2]) < 0.5 && dy > 0.1 && dy < 1.95) {
+        dropGift(o);
+        balls.splice(i, 1);
+        broadcast({ t: 'fx', kind: 'snowhit', id: o.id, by: b.owner, bid: b.id, p: b.p.map(v => +v.toFixed(2)) });
+        break;
+      }
+    }
+  }
+}
+
+// ---------------- Canavar (Uzun Adam): bahçede dolaşır, pencereden bakar, bahçedekileri kovalar ----------------
+// Canavar evin 2,5 m dışındaki dikdörtgen yolda yürür. w: pencere/kapı -> [bakma noktası x, z, yüz yönü]
 const PATH = [
   { x: -12.5, z: -9.5 },
   { x: 0, z: -9.5, w: [0, -7.9, 0] }, { x: 7, z: -9.5, w: [7, -7.9, 0] },
@@ -157,40 +291,82 @@ const PATH = [
   { x: -12.5, z: 9.5 },
   { x: -12.5, z: 0, w: [-10.9, 0, Math.PI / 2] },
 ];
-const MONSTER_SPEED = 1.1;
-const monster = { x: -12.5, z: -9.5, r: 0, anim: 'idle', i: 0, dir: 1, mode: 'walk', tx: 0, tz: 0, wait: 2, lastStare: 0 };
+const MONSTER_SPEED = 1.1, CHASE_SPEED = 3.3, SEE_R = 9, CATCH_R = 0.9;
+const monster = { x: -12.5, z: -9.5, r: 0, anim: 'idle', i: 0, dir: 1, mode: 'walk', tx: 0, tz: 0, wait: 2, lastStare: 0, chase: null, cool: 0 };
 function monsterTarget() { const pt = PATH[monster.i]; monster.tx = pt.x; monster.tz = pt.z; }
 monsterTarget();
+const blocked = (x, z) => x > -10.8 && x < 10.8 && z > -7.8 && z < 7.8; // canavar eve giremez
+function monsterMove(tx, tz, speed, dt) { // hedefe yürür, eve girmeden duvar boyunca kayar; vardıysa true
+  const m = monster, dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
+  if (d < 0.05) return true;
+  const step = Math.min(d, speed * dt);
+  let nx = m.x + dx / d * step, nz = m.z + dz / d * step;
+  if (blocked(nx, nz)) {
+    if (!blocked(nx, m.z)) nz = m.z; else if (!blocked(m.x, nz)) nx = m.x; else { nx = m.x; nz = m.z; }
+  }
+  m.x = Math.max(-17.5, Math.min(17.5, nx)); m.z = Math.max(-14.5, Math.min(14.5, nz)); m.r = Math.atan2(dx, dz);
+  return false;
+}
+function backToPath() {
+  const m = monster; let bi = 0, bd = Infinity;
+  PATH.forEach((pt, i) => { const d = Math.hypot(pt.x - m.x, pt.z - m.z); if (d < bd) { bd = d; bi = i; } });
+  m.i = bi; m.mode = 'walk'; monsterTarget();
+}
 function monsterStep(dt) {
-  const m = monster;
-  if (m.wait > 0) { m.wait -= dt; m.anim = 'idle'; if (m.wait > 0) return; }
-  const dx = m.tx - m.x, dz = m.tz - m.z, d = Math.hypot(dx, dz);
-  if (d > 0.05) {
-    const step = Math.min(d, MONSTER_SPEED * dt);
-    m.x += dx / d * step; m.z += dz / d * step; m.r = Math.atan2(dx, dz); m.anim = 'walk';
+  const m = monster, now = Date.now();
+  // Bahçedeki (saklanmamış) en yakın oyuncuyu görürse kovalar
+  if (EXTRAS && !m.chase && now > m.cool) {
+    let best = null, bd = SEE_R;
+    for (const p of players.values()) {
+      if (!p.joined || p.hidden >= 0 || !inYard(p.p)) continue;
+      const d = Math.hypot(p.p[0] - m.x, p.p[2] - m.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best) { m.chase = best.id; m.wait = 0; m.mode = 'chase'; broadcast({ t: 'fx', kind: 'chase', id: best.id, name: displayName(best) }); }
+  }
+  if (m.chase) {
+    const p = players.get(m.chase);
+    if (!p || !p.joined || p.hidden >= 0 || !inYard(p.p) || Math.hypot(p.p[0] - m.x, p.p[2] - m.z) > SEE_R + 5) {
+      m.chase = null; m.cool = now + 3000; backToPath(); return;
+    }
+    m.anim = 'run';
+    if (Math.hypot(p.p[0] - m.x, p.p[2] - m.z) < CATCH_R) { // yakaladı!
+      dropGift(p);
+      tp(p, INSIDE_RESPAWN, true);
+      broadcast({ t: 'fx', kind: 'caught', id: p.id, name: displayName(p) });
+      m.chase = null; m.cool = now + 7000; m.wait = 2.5; m.r = Math.atan2(p.p[0] - m.x, p.p[2] - m.z); backToPath();
+      return;
+    }
+    monsterMove(p.p[0], p.p[2], CHASE_SPEED, dt);
     return;
   }
+  if (m.wait > 0) { m.wait -= dt; m.anim = 'idle'; if (m.wait > 0) return; }
+  if (!monsterMove(m.tx, m.tz, MONSTER_SPEED, dt)) { m.anim = 'walk'; return; }
   const pt = PATH[m.i];
   if (m.mode === 'walk') {
-    if (pt.w && Date.now() - m.lastStare > 15000 && Math.random() < 0.5) {
+    if (pt.w && now - m.lastStare > 15000 && Math.random() < 0.5) {
       m.mode = 'approach'; m.tx = pt.w[0]; m.tz = pt.w[1]; return;
     }
     if (Math.random() < 0.15) m.wait = 1.5 + Math.random() * 2.5;      // ara sıra durup bekler
     if (Math.random() < 0.08) m.dir *= -1;                               // bazen geri döner
     m.i = (m.i + m.dir + PATH.length) % PATH.length; monsterTarget();
   } else if (m.mode === 'approach') {                                    // pencereye vardı: içeri bakar
-    m.mode = 'stare'; m.r = pt.w[2]; m.wait = 5 + Math.random() * 4; m.lastStare = Date.now();
+    m.mode = 'stare'; m.r = pt.w[2]; m.wait = 5 + Math.random() * 4; m.lastStare = now;
     broadcast({ t: 'fx', kind: 'stare', p: [pt.w[0], 0, pt.w[1]] });
   } else if (m.mode === 'stare') {                                       // geri çekilir
     m.mode = 'leave'; m.tx = pt.x; m.tz = pt.z;
   } else if (m.mode === 'leave') {
     m.mode = 'walk'; m.i = (m.i + m.dir + PATH.length) % PATH.length; monsterTarget();
-  }
+  } else backToPath();
 }
 
 let lastTick = Date.now();
 setInterval(() => {
-  const now = Date.now(); monsterStep(Math.min(0.2, (now - lastTick) / 1000)); lastTick = now;
+  const now = Date.now(), dt = Math.min(0.2, (now - lastTick) / 1000); lastTick = now;
+  monsterStep(dt);
+  for (let k = 0; k < 4; k++) ballsStep(dt / 4);
+  hsStep(now);
+  if (EXTRAS) secretCheck(now);
   broadcast(snapshot());
 }, 66);
 

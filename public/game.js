@@ -9,13 +9,18 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 // (Running / Walking + 1 özel animasyon içeren Meshy rigli GLB önerilir.)
 // ------------------------------------------------------------------
 const CHARS = {
-  1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme' },
+  1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme. T ile Lee Sin\'e dönüşür 🥋' },
   2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı. T ile Ahri\'ye dönüşür 🦊' },
   3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
-  // Ahri lobide seçilmez: Serenay T tuşuyla Ahri'ye dönüşür
-  4: { name: 'Ahri', icon: '🦊', file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true },
+  // Dönüşümler lobide seçilmez: Serenay T tuşuyla Ahri'ye, Enes Lee Sin'e dönüşür
+  4: { name: 'Ahri', icon: '🦊', dat: "Ahri'ye", file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true },
+  5: { name: 'Lee Sin', icon: '🥋', dat: "Lee Sin'e", file: '/models/karakter5.glb', special: 'Sıçrayış' },
 };
-const FORM_OF = { 2: 4 }; // hangi karakter neye dönüşebilir
+const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
+// Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum. Şimdilik KAPALI.
+// Açmak için burada VE server.js'te EXTRAS = true yap.
+const EXTRAS = false;
+if (EXTRAS) document.body.classList.add('extras');
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
 
@@ -42,9 +47,20 @@ scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x3a2a1a, 0.9));
 const moon = new THREE.DirectionalLight(0xb8cfff, 1.0);
 moon.position.set(-12, 20, 10); moon.castShadow = true;
 moon.shadow.mapSize.set(TOUCH ? 1024 : 2048, TOUCH ? 1024 : 2048);
-Object.assign(moon.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 60 });
+Object.assign(moon.shadow.camera, { left: -20, right: 20, top: 17, bottom: -17, near: 1, far: 60 });
 scene.add(moon);
 const warm = new THREE.AmbientLight(0xffd9a8, 0.35); scene.add(warm);
+const hemi = scene.children.find(o => o.isHemisphereLight);
+
+// Dünya bölgeleri (sunucuda da aynı): ev, bahçe (çitle çevrili), gizli bodrum (uzakta, merdivenle gidilir)
+const inHouseP = p => p.x > -10.2 && p.x < 10.2 && p.z > -7.2 && p.z < 7.2;
+const inBasementP = p => p.z > 38;
+const inYardP = p => !inHouseP(p) && !inBasementP(p);
+const YARD_X = 18, YARD_Z = 15;                         // çit
+const BASE = { x1: -4, x2: 4, z1: 42, z2: 48 };          // bodrum odası
+const TRAPDOOR = new THREE.Vector3(9.0, 0, -5.3);         // mutfaktaki gizli kapak
+const LADDER = new THREE.Vector3(-3, 0, 42.5);            // bodrum merdiveni
+const SECRET_SPOT = new THREE.Vector3(2.6, 0, 46.6);
 
 // Çarpışma kutuları (x1, z1, x2, z2) ve kamera engelleri
 const colliders = [];
@@ -88,7 +104,8 @@ function wallX(x1, x2, z, m, windows = []) { // x ekseni boyunca duvar
   let segs = [[x1, x2]];
   for (const [a, b] of windows) segs = segs.flatMap(([s, e]) => (b <= s || a >= e) ? [[s, e]] : [[s, a], [b, e]].filter(([p, q]) => q - p > 0.01));
   for (const [s, e] of segs) camBlockers.push(box(e - s, H, T, 0, (s + e) / 2, H / 2, z, { m }));
-  for (const [a, b] of windows) { // pencere: alt + üst parça + cam
+  for (const [a, b, kind] of windows) { // pencere: alt + üst parça + cam (kapı: sadece üst parça)
+    if (kind === 'door') { box(b - a, 0.6, T, 0, (a + b) / 2, H - 0.3, z, { m, collide: false }); continue; }
     box(b - a, 0.9, T, 0, (a + b) / 2, 0.45, z, { m });
     box(b - a, 0.5, T, 0, (a + b) / 2, H - 0.25, z, { m, collide: false });
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 1.4), new THREE.MeshStandardMaterial({ color: 0x9fc6ff, transparent: true, opacity: 0.18, emissive: 0x1a2a55 }));
@@ -109,7 +126,7 @@ function wallZ(z1, z2, x, m, gaps = []) { // z ekseni boyunca duvar (gap = kapı
   }
 }
 wallX(-10, 10, -7, wallMat, [[-1, 1], [6, 8]]);           // kuzey
-wallX(-10, 10, 7, wallMat, [[-7, -5], [-1, 1], [5, 7]]);   // güney
+wallX(-10, 10, 7, wallMat, [[-7, -5], [-1, 1, EXTRAS ? 'door' : ''], [5, 7]]);   // güney (EXTRAS açıksa ortada bahçeye açılan ön kapı)
 wallZ(-7, 7, -10, wallMat, [[-2, 2, 'win']]);             // batı
 wallZ(-7, 7, 10, wallMat, [[-4, -2, 'win'], [2.5, 4.5, 'win']]); // doğu
 wallZ(-7, 7, 2, wallMat2, [[-4.6, -3, 'door'], [2.4, 4, 'door']]); // salon | mutfak+yatak odası
@@ -214,7 +231,7 @@ prop('Prop_Living_Room_TV_Stand', -3, 6.4, { r: PI, maxZ: S });
 prop('Prop_Living_Room_TV', -3, 6.5, { r: PI, y: 0.7, collide: false, maxZ: S - 0.25 });
 prop('Prop_Curtains_Double', W, 0, { r: PI / 2, minX: W, collide: false });
 prop('Prop_Curtains_Double', -6, S, { r: PI, maxZ: S, collide: false });
-prop('Prop_Curtains_Double', 0, S, { r: PI, maxZ: S, collide: false });
+if (!EXTRAS) prop('Prop_Curtains_Double', 0, S, { r: PI, maxZ: S, collide: false });
 prop('Prop_Misc_Picture_Square_Large', W, 4.5, { r: PI / 2, y: 1.0, minX: W, collide: false });
 prop('Prop_Misc_Picture_Landscape', -6, N, { y: 1.2, minZ: N, collide: false });
 
@@ -274,13 +291,91 @@ async function nature(name, x, z, h, r = 0) { // h: hedef yükseklik (m)
   o.scale.setScalar(h / base.userData.h); o.position.set(x, 0, z); o.rotation.y = r; scene.add(o);
   return o;
 }
-for (let i = 0; i < 30; i++) {
-  const a = Math.random() * PI * 2, d = 15 + Math.random() * 20;
-  nature('Pine_' + (1 + (i % 5)), Math.cos(a) * d, Math.sin(a) * d, 6 + Math.random() * 5, Math.random() * 6);
+// Herkeste aynı bahçe olsun diye sabit tohumlu rastgele
+let seed = 20261217;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+// Çitin dışında çam ormanı (manzara)
+for (let i = 0; i < 34; i++) {
+  const a = rnd() * PI * 2, d = 23 + rnd() * 13;
+  nature('Pine_' + (1 + (i % 5)), Math.cos(a) * d, Math.sin(a) * d, 7 + rnd() * 5, rnd() * 6);
 }
-for (let i = 0; i < 14; i++) {
-  const a = Math.random() * PI * 2, d = 12.5 + Math.random() * 6;
-  nature(i % 3 ? 'Rock_Medium_' + (1 + (i % 2)) : 'Bush_Common', Math.cos(a) * d, Math.sin(a) * d * 0.8, 0.6 + Math.random() * 0.8, Math.random() * 6);
+// Bahçenin içinde: birkaç çam, kaya ve çalı (arkalarına saklanıp kartopu atılır)
+for (const [x, z, h] of [[-15, -11.5, 6], [15.5, 11.5, 6.5], [15, -6.5, 5.5], [-16, 8.5, 6], [6, 13, 5]]) {
+  nature('Pine_' + (1 + Math.floor(rnd() * 5)), x, z, h, rnd() * 6);
+  colliders.push([x - 0.45, z - 0.45, x + 0.45, z + 0.45]);
+}
+for (const [name, x, z, h] of [['Rock_Medium_1', -12, -12.8, 1.1], ['Rock_Medium_2', 11, 12.6, 1.2], ['Bush_Common', 16, 2.5, 1.3],
+  ['Bush_Common', -16.3, -3, 1.2], ['Rock_Medium_2', 3.8, -13, 1.0], ['Bush_Common', -6, 13, 1.3], ['Rock_Medium_1', 10.5, -13, 0.9]]) {
+  nature(name, x, z, h, rnd() * 6).then(o => {
+    const b = new THREE.Box3().setFromObject(o);
+    colliders.push([b.min.x + 0.1, b.min.z + 0.1, b.max.x - 0.1, b.max.z - 0.1]);
+  });
+}
+
+// --- Çit (bahçe sınırı)
+if (EXTRAS) {
+  const fenceM = mat(0x6b4a2b), capM = mat(0xf4f8ff, { roughness: 1 });
+  const posts = [];
+  for (let x = -YARD_X; x <= YARD_X + 0.01; x += 2) posts.push([x, -YARD_Z], [x, YARD_Z]);
+  for (let z = -YARD_Z + 2; z <= YARD_Z - 1.99; z += 2) posts.push([-YARD_X, z], [YARD_X, z]);
+  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 1.2, 0.16), fenceM, posts.length);
+  const cap = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.08, 0.2), capM, posts.length);
+  const mtx = new THREE.Matrix4();
+  posts.forEach(([x, z], i) => { post.setMatrixAt(i, mtx.makeTranslation(x, 0.6, z)); cap.setMatrixAt(i, mtx.makeTranslation(x, 1.24, z)); });
+  post.castShadow = true; scene.add(post, cap);
+  for (const y of [0.45, 0.95]) {
+    box(YARD_X * 2, 0.1, 0.06, 0, 0, y, -YARD_Z, { m: fenceM, collide: false }); box(YARD_X * 2, 0.1, 0.06, 0, 0, y, YARD_Z, { m: fenceM, collide: false });
+    box(0.06, 0.1, YARD_Z * 2, 0, -YARD_X, y, 0, { m: fenceM, collide: false }); box(0.06, 0.1, YARD_Z * 2, 0, YARD_X, y, 0, { m: fenceM, collide: false });
+  }
+}
+
+// --- Ön kapı (güney duvar, x -1..1): açık iki kanat, paspas ve veranda lambası
+if (EXTRAS) {
+  const doorM = mat(0x7a1f1f, { roughness: 0.6 });
+  for (const s of [-1, 1]) {
+    const leaf = new THREE.Group(); leaf.position.set(s * 1, 0, 7.1); leaf.rotation.y = s * -1.75; scene.add(leaf);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.2, 0.06), doorM); d.position.set(-s * 0.48, 1.1, 0); d.castShadow = true; leaf.add(d);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04), mat(0xffd166, { metalness: 0.8, roughness: 0.3 })); knob.position.set(-s * 0.85, 1.05, 0.06); leaf.add(knob);
+  }
+  box(1.8, 0.02, 0.9, 0x8c5a2b, 0, 0.012, 7.75, { collide: false, shadow: false });
+  const porch = new THREE.PointLight(0xffc87a, 4, 9, 1.5); porch.position.set(0, 2.55, 7.6); scene.add(porch);
+  const lampBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.18), new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffc060, emissiveIntensity: 2 }));
+  lampBox.position.set(0, 2.55, 7.25); scene.add(lampBox);
+}
+
+// --- Gizli bodrum: mutfakta yerde bir kapak, aşağıda taş bir oda (uzakta kurulu, merdivenle ışınlanılır)
+if (EXTRAS) {
+  const hatch = new THREE.Group(); hatch.position.copy(TRAPDOOR); scene.add(hatch);
+  const hm = mat(0x9a8f80, { roughness: 0.9 });
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.025, 0.9), hm); lid.position.y = 0.022; lid.receiveShadow = true; hatch.add(lid);
+  for (const z of [-0.3, 0.3]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.04), mat(0x6f655a)); p.position.set(0, 0.03, z); hatch.add(p); }
+  const ringH = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 14), mat(0x444444, { metalness: 0.8 })); ringH.rotation.x = Math.PI / 2; ringH.position.set(0.3, 0.04, 0); hatch.add(ringH);
+
+  const { x1, x2, z1, z2 } = BASE, cx = (x1 + x2) / 2, cz = (z1 + z2) / 2, w = x2 - x1, d = z2 - z1, h = 2.6;
+  floor(x1, z1, x2, z2, floorTex('#5c5650', '#4d4842', true), 1);
+  const stone = mat(0x6b625a, { roughness: 1 });
+  camBlockers.push(box(w + 0.4, h, 0.2, 0, cx, h / 2, z1 - 0.1, { m: stone }), box(w + 0.4, h, 0.2, 0, cx, h / 2, z2 + 0.1, { m: stone }),
+    box(0.2, h, d, 0, x1 - 0.1, h / 2, cz, { m: stone }), box(0.2, h, d, 0, x2 + 0.1, h / 2, cz, { m: stone }),
+    box(w + 0.4, 0.2, d + 0.4, 0, cx, h + 0.1, cz, { m: stone, collide: false }));
+  // merdiven (kuzey duvarda)
+  const lm = mat(0x7a5230);
+  for (const s of [-0.28, 0.28]) box(0.06, h, 0.06, 0, LADDER.x + s, h / 2, z1 + 0.08, { m: lm, collide: false });
+  for (let y = 0.3; y < h; y += 0.35) box(0.56, 0.05, 0.05, 0, LADDER.x, y, z1 + 0.08, { m: lm, collide: false });
+  // fıçılar ve sandıklar
+  const barrelM = mat(0x6e4523), hoop = mat(0x333333, { metalness: 0.6 });
+  for (const [x, z] of [[-3.3, 47.4], [-2.5, 47.5], [-3.4, 46.6]]) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.9, 14), barrelM); b.position.set(x, 0.45, z); b.castShadow = true; scene.add(b);
+    for (const y of [0.18, 0.72]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.015, 4, 18), hoop); r.rotation.x = Math.PI / 2; r.position.set(x, y, z); scene.add(r); }
+    colliders.push([x - 0.32, z - 0.32, x + 0.32, z + 0.32]);
+  }
+  box(0.7, 0.6, 0.7, 0x8a6a40, 3.2, 0.3, 43, {}); box(0.5, 0.45, 0.5, 0x7d5e38, 3.3, 0.83, 43, { collide: false });
+  box(0.7, 0.6, 0.7, 0x8a6a40, -0.8, 0.3, 47.55, {});
+  // kandil ve hediyenin parıltısı
+  const lantern = new THREE.PointLight(0xffb060, 3.5, 9, 1.4); lantern.position.set(0, 2.2, 45); scene.add(lantern);
+  const lanternBox = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), new THREE.MeshStandardMaterial({ color: 0xffd090, emissive: 0xffa040, emissiveIntensity: 2 }));
+  lanternBox.position.set(0, 2.25, 45); scene.add(lanternBox);
+  const glow = new THREE.Mesh(new THREE.CircleGeometry(0.7, 24), new THREE.MeshBasicMaterial({ color: 0xb57bff, transparent: true, opacity: 0.25 }));
+  glow.rotation.x = -Math.PI / 2; glow.position.set(SECRET_SPOT.x, 0.02, SECRET_SPOT.z); scene.add(glow);
 }
 
 function snowmanMesh() {
@@ -294,6 +389,7 @@ function snowmanMesh() {
   return g;
 }
 const outsideSnowman = snowmanMesh(); outsideSnowman.position.set(-13, 0, 3); outsideSnowman.rotation.y = Math.PI / 2; scene.add(outsideSnowman);
+colliders.push([-13.5, 2.5, -12.5, 3.5]);
 
 // --- Kar yağışı (ev dışında)
 const SNOW_N = TOUCH ? 1200 : 2500;
@@ -371,6 +467,7 @@ class Avatar {
     const special = (sk && find(sk)) || clips.find(a => a !== walk && a !== run);
     if (walk) this.actions.walk = this.mixer.clipAction(walk);
     if (run) this.actions.run = this.mixer.clipAction(run);
+    else if (walk) { const a = this.mixer.clipAction(walk.clone()); a.timeScale = 1.7; this.actions.run = a; } // koşu animasyonu yoksa hızlı yürüyüş
     if (special) { const a = this.mixer.clipAction(special); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.actions.special = a; this.specialDur = special.duration; }
     if (walk) { const idle = this.mixer.clipAction(walk.clone()); idle.timeScale = 0; this.actions.idle = idle; }
     if (CHARS[this.char].specialSpin) this.specialDur = 1.0;
@@ -458,15 +555,15 @@ function swapAvatar(h, char, isMe) {
   });
 }
 const poofs = [];
-function poof(pos) {
-  const n = 46, arr = new Float32Array(n * 3), vel = [];
+function poof(pos, { n = 46, y = 1, speed = 1.4, color = 0xbfe3ff, size = 0.12, add = true } = {}) {
+  const arr = new Float32Array(n * 3), vel = [];
   for (let i = 0; i < n; i++) {
-    arr.set([pos.x, pos.y + 1, pos.z], i * 3);
+    arr.set([pos.x, pos.y + y, pos.z], i * 3);
     const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u);
-    vel.push(new THREE.Vector3(Math.cos(a) * s, u, Math.sin(a) * s).multiplyScalar(1.4 + Math.random() * 1.6));
+    vel.push(new THREE.Vector3(Math.cos(a) * s, u, Math.sin(a) * s).multiplyScalar(speed * (1 + Math.random() * 1.15)));
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfe3ff, size: 0.12, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color, size, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending }));
   pts.frustumCulled = false; scene.add(pts); poofs.push({ pts, vel, t: 0 });
 }
 function updatePoofs(dt) {
@@ -487,7 +584,7 @@ loader.loadAsync('/models/canavar.glb').then(g => {
   m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   monster.root.add(m);
   monster.mixer = new THREE.AnimationMixer(m);
-  for (const [k, n] of [['idle', 'Idle_Loop'], ['walk', 'Walk_Loop']]) {
+  for (const [k, n] of [['idle', 'Idle_Loop'], ['walk', 'Walk_Loop'], ['run', 'Sprint_Loop']]) {
     const c = g.animations.find(a => a.name === n); if (c) monster.actions[k] = monster.mixer.clipAction(c);
   }
   monsterPlay(monster.anim, true);
@@ -538,11 +635,94 @@ const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${l
 let myId = null, joined = false, myChar = 0, selChar = 0, lastSnap = null;
 const remotes = new Map(); // id -> {avatar, target, r}
 let me = null; // { avatar, pos, r }
+let SPOTS = [];      // saklambaç saklanma yerleri (sunucudan gelir)
+let hsState = null;  // saklambaç durumu (snapshot'tan)
+
+// ---------------------------- Işınlanma (bodrum, yakalanma, saklanma) ----------------------------
+function teleport(p, r, fade) {
+  const go = () => {
+    me.pos.set(p[0], 0, p[2]); me.vy = 0; if (r !== undefined) me.r = r;
+    me.avatar.root.position.copy(me.pos);
+    send({ t: 'state', p: [me.pos.x, 0, me.pos.z], r: me.r, anim: 'idle' });
+  };
+  if (!fade) return go();
+  $('fade').classList.add('on');
+  setTimeout(() => { go(); setTimeout(() => $('fade').classList.remove('on'), 120); }, 280);
+}
+
+// ---------------------------- Kartopu ----------------------------
+const balls = new Map(); // anahtar: sunucu id'si (ya da kendi topumuz için 'c'+cid)
+const ballGeo = new THREE.SphereGeometry(0.11, 10, 8), ballMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+function spawnBall(key, p, v) {
+  const m = new THREE.Mesh(ballGeo, ballMat); m.castShadow = true; m.position.set(...p); scene.add(m);
+  balls.set(key, { m, v: new THREE.Vector3(...v), t: 0 });
+}
+function updateBalls(dt) {
+  for (const [k, b] of balls) {
+    b.v.y -= 9.8 * dt; b.m.position.addScaledVector(b.v, dt); b.t += dt;
+    const p = b.m.position;
+    if (p.y <= 0.05 || b.t > 4 || inHouseP(p) || Math.abs(p.x) > 19 || Math.abs(p.z) > 16) {
+      if (p.y <= 0.2) poof(p, { n: 14, y: 0.05, speed: 0.9, color: 0xffffff, size: 0.07, add: false });
+      scene.remove(b.m); balls.delete(k);
+    }
+  }
+}
+let cidN = 0, lastThrow = 0;
+function canAct() { return joined && me && !me.hidden && me.avatar.stunT <= 0 && !(hsState && hsState.phase === 'count' && hsState.seeker === myId); }
+function throwSnow() {
+  if (!EXTRAS || !canAct() || !inYardP(me.pos) || performance.now() - lastThrow < 750) return;
+  lastThrow = performance.now();
+  const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)); // kameranın baktığı yön
+  me.r = Math.atan2(f.x, f.z);
+  const up = THREE.MathUtils.clamp(1.6 + (0.45 - pitch) * 5, 0.2, 4.2);
+  const p = [me.pos.x + f.x * 0.5, me.pos.y + 1.45, me.pos.z + f.z * 0.5], v = [f.x * 15, up, f.z * 15];
+  const cid = ++cidN;
+  spawnBall('c' + cid, p, v);
+  send({ t: 'snow', p: p.map(n => +n.toFixed(3)), v: v.map(n => +n.toFixed(3)), cid });
+  beep(320, 0.05, 'triangle', 0, 0.08);
+}
+
+// ---------------------------- Etkileşim (E tuşu / telefonda bağlam butonu) ----------------------------
+function nearestSpot() {
+  let best = -1, bd = 1.8;
+  SPOTS.forEach((s, i) => { const d = Math.hypot(s.x - me.pos.x, s.z - me.pos.z); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function interaction() {
+  if (!EXTRAS || !joined || !me) return null;
+  const counting = hsState && hsState.phase === 'count' && hsState.seeker === myId;
+  if (counting) return null;
+  if (me.hidden) return { btn: 'Çık', text: `🤫 Saklandın: ${SPOTS[me.hidden - 1]?.n || ''}`, key: 'çıkmak için', act: () => { me.hidden = 0; me.hideReq = performance.now(); send({ t: 'unhide' }); } };
+  if (hsState && hsState.seeker !== myId && !hsState.found.includes(myId)) {
+    const i = nearestSpot();
+    if (i >= 0) return { btn: 'Saklan', text: `Saklan: ${SPOTS[i].n}`, act: () => { me.hidden = i + 1; me.hideReq = performance.now(); send({ t: 'hide', i }); } };
+  }
+  if (Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
+    return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); beep(150, 0.3, 'square', 0, 0.06); } };
+  if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
+    return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true) };
+  if (inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
+  return null;
+}
+let curAct = null, promptKey = '';
+function updatePrompt() {
+  curAct = interaction();
+  const key = curAct ? curAct.btn + '|' + curAct.text : '';
+  if (key === promptKey) return; promptKey = key;
+  const btn = $('btnAct');
+  btn.style.display = curAct ? 'block' : 'none'; if (curAct) btn.textContent = curAct.btn;
+  const pr = $('prompt');
+  if (curAct && curAct.text) { pr.innerHTML = TOUCH ? `${esc(curAct.text)} <b>(${esc(curAct.btn)})</b>` : `<kbd>E</kbd> ${esc(curAct.text)}`; pr.style.display = 'block'; }
+  else pr.style.display = 'none';
+}
+function doAct() { if (curAct && curAct.btn !== '❄️') curAct.act(); }
+function toggleHs() { if (EXTRAS && joined) send({ t: hsState ? 'hs_stop' : 'hs_start' }); }
 const send = m => ws.readyState === 1 && ws.send(JSON.stringify(m));
 
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
-  if (m.t === 'hello') myId = m.id;
+  if (m.t === 'hello') { myId = m.id; SPOTS = m.spots || []; }
+  else if (m.t === 'tp') { if (me) teleport(m.p, undefined, m.fade); }
   else if (m.t === 'error') { $('err').textContent = m.msg; $('joinBtn').disabled = false; }
   else if (m.t === 'joined') startLocal(m.char, m.p);
   else if (m.t === 'snap') onSnap(m);
@@ -581,8 +761,9 @@ function startLocal(char, p) {
   me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3(), vy: 0 };
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
-  setTimeout(() => loadChar(4), 2500); // Ahri modelini önceden yükle (dönüşüm anında olsun)
-  if (FORM_OF[char]) { document.body.classList.add('canform'); setTimeout(() => feed(`🦊 T tuşuyla ${CHARS[FORM_OF[char]].name}'ye dönüşebilirsin!`), 1500); }
+  setTimeout(() => { loadChar(4); loadChar(5); }, 2500); // dönüşüm modellerini önceden yükle (dönüşüm anında olsun)
+  const f = FORM_OF[char];
+  if (f) { document.body.classList.add('canform'); $('btnForm').textContent = CHARS[f].icon; setTimeout(() => feed(`${CHARS[f].icon} T tuşuyla ${CHARS[f].dat} dönüşebilirsin!`), 1500); }
   lockPointer();
 }
 
@@ -590,6 +771,10 @@ function onSnap(s) {
   lastSnap = s;
   if (!joined) { renderCards(); return; }
   syncGifts(s.gifts);
+  const wasHs = hsState;
+  hsState = s.hs || null;
+  if (!hsState && wasHs) giftMeshes.forEach(m => (m.visible = true));
+  if (hsState) giftMeshes.forEach(m => (m.visible = false)); // saklambaçta hediyeler kaybolur
   if (s.monster) {
     monster.target.set(...s.monster.p); monster.r = s.monster.r; monsterPlay(s.monster.anim);
     if (!monster.seen) { monster.root.position.copy(monster.target); monster.root.rotation.y = monster.r; monster.seen = true; }
@@ -597,12 +782,16 @@ function onSnap(s) {
   const ids = new Set();
   for (const p of s.players) {
     const look = p.form || p.char;
-    if (p.id === myId) { me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true); continue; }
+    if (p.id === myId) {
+      me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true);
+      if (me.hideReq && performance.now() - me.hideReq < 600) continue; // sunucu henüz işlemedi
+      me.hidden = p.hidden >= 0 ? p.hidden + 1 : 0; continue; // 0 = saklanmadı, n = SPOTS[n-1]
+    }
     ids.add(p.id);
     let r = remotes.get(p.id);
     if (!r) { r = { avatar: new Avatar(look, CHARS[look].name, false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
     swapAvatar(r, look, false);
-    r.target.set(...p.p); r.r = p.r;
+    r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0;
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
   }
@@ -611,7 +800,22 @@ function onSnap(s) {
   $('timer').textContent = '🎄 Yılbaşı Hediye Avı';
   $('scores').innerHTML = '<div style="opacity:.7"><span>Oyuncu</span><span>🎁</span></div>' + [...s.players].sort((a, b) => b.score - a.score)
     .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.form || p.char].icon} ${esc(p.form ? CHARS[p.form].name : p.name)}</span><span>${p.score}</span></div>`).join('');
-  $('status').innerHTML = me.carrying ? '🎁 Hediyeyi <b>yılbaşı ağacının</b> altına götür! (salonun köşesi)' : 'Evde dolaşıp bir hediye bul ve üstüne yürü!';
+  const nameOf = id => { const p = s.players.find(q => q.id === id); return p ? (p.form ? CHARS[p.form].name : p.name) : '?'; };
+  let st;
+  if (hsState) {
+    const hiders = s.players.length - 1, seeker = nameOf(hsState.seeker), iAmSeeker = hsState.seeker === myId;
+    if (hsState.phase === 'count') st = iAmSeeker ? `🙈 Sen ebesin! Gözlerini kapattın... <b>${hsState.left}</b>` : `🙈 Ebe: <b>${seeker}</b> sayıyor... <b>${hsState.left}</b> — Hemen saklan!`;
+    else if (iAmSeeker) st = `👀 Ara bul! Bulunan: <b>${hsState.found.length}/${hiders}</b> (yanlarına git)`;
+    else if (hsState.found.includes(myId)) st = `👀 Bulundun! Ebe: <b>${seeker}</b> · Bulunan: ${hsState.found.length}/${hiders}`;
+    else st = `🤫 Ebe <b>${seeker}</b> arıyor... Bulunan: ${hsState.found.length}/${hiders}`;
+    $('blind').classList.toggle('on', iAmSeeker && hsState.phase === 'count');
+    $('blindN').textContent = hsState.left;
+  } else {
+    $('blind').classList.remove('on');
+    st = me.carrying ? '🎁 Hediyeyi <b>yılbaşı ağacının</b> altına götür! (salonun köşesi)' : (EXTRAS ? 'Evde ve bahçede hediye bul, üstüne yürü!' : 'Evde dolaşıp bir hediye bul ve üstüne yürü!');
+  }
+  $('status').innerHTML = st;
+  $('hsBtn').textContent = hsState ? '⏹ Saklambacı bitir' : '🙈 Saklambaç';
 }
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -633,8 +837,28 @@ function onFx(m) {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) { av.specialT = Math.min(av.specialDur || 1.2, 2.5); av.play('special', true); }
     beep(220, 0.2, 'sawtooth');
+  } else if (m.kind === 'hs') {
+    feed(m.text); big(m.end ? '🎉' : '🙈'); beep(m.end ? 880 : 520, 0.15, 'triangle'); beep(m.end ? 1100 : 660, 0.2, 'triangle', 0.12);
+    if (m.end && me) { me.hidden = 0; }
+  } else if (m.kind === 'found') {
+    feed(m.text); beep(990, 0.1, 'square', 0, 0.08);
+    if (m.id === myId) { big('👀 Bulundun!'); me.hidden = 0; }
+  } else if (m.kind === 'chase') {
+    if (m.id === myId) { big('😱 Uzun Adam peşinde! KOŞ!'); beep(65, 1.2, 'sawtooth', 0, 0.09); beep(98, 1.2, 'sawtooth', 0.05, 0.06); }
+    else feed(`😱 Uzun Adam ${m.name} peşinde!`);
+  } else if (m.kind === 'caught') {
+    if (m.id === myId) { big('Uzun Adam seni yakaladı! 😵'); beep(55, 1.5, 'sawtooth', 0, 0.12); beep(110, 0.4, 'square', 0, 0.08); }
+    else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i" })[m.name] || m.name} yakaladı!`);
+  } else if (m.kind === 'snow') {
+    if (m.id === myId) { const b = balls.get('c' + m.cid); if (b) { balls.delete('c' + m.cid); balls.set(m.bid, b); } }
+    else spawnBall(m.bid, m.p, m.v);
+  } else if (m.kind === 'snowhit') {
+    const b = balls.get(m.bid); if (b) { scene.remove(b.m); balls.delete(m.bid); }
+    poof(new THREE.Vector3(...m.p), { n: 24, y: 0, speed: 1.2, color: 0xffffff, size: 0.09, add: false });
+    if (m.id === myId) { me.slowT = 2; big('❄️ Kartopu yedin!'); beep(200, 0.15, 'triangle'); }
+    else if (m.by === myId) { feed('❄️ İsabet!'); beep(1200, 0.08, 'sine'); }
   } else if (m.kind === 'transform') {
-    feed(m.form ? `${m.name} ${CHARS[m.form].name}'ye dönüştü! 🦊` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
+    feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
     beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1);
   } else if (m.kind === 'stun') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
@@ -703,11 +927,19 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyF') special();
   if (e.code === 'KeyT') transform();
+  if (e.code === 'KeyE' && !e.repeat) doAct();
+  if (e.code === 'KeyQ') throwSnow();
+  if (e.code === 'KeyH' && !e.repeat) toggleHs();
   if (e.code === 'Space') { e.preventDefault(); jump(); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
 let yaw = 0, pitch = 0.45, dragging = false;
 renderer.domElement.addEventListener('click', () => { if (joined) { ensureAudio(); lockPointer(); } });
+// fare kilitliyken sol tık = kartopu (bahçede)
+renderer.domElement.addEventListener('mousedown', e => { if (e.button === 0 && document.pointerLockElement === renderer.domElement && me && inYardP(me.pos)) throwSnow(); });
+$('hsBtn').addEventListener('click', e => { e.stopPropagation(); ensureAudio(); toggleHs(); });
+$('btnAct').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); if (curAct) curAct.act(); }, { passive: false });
+$('btnAct').addEventListener('click', () => { if (curAct) curAct.act(); });
 renderer.domElement.addEventListener('mousedown', () => dragging = true);
 addEventListener('mouseup', () => dragging = false);
 addEventListener('mousemove', e => {
@@ -728,7 +960,9 @@ function collide(p) {
       }
     }
   }
-  p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS);
+  if (inBasementP(p)) { p.x = THREE.MathUtils.clamp(p.x, BASE.x1 + RADIUS, BASE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, BASE.z1 + RADIUS, BASE.z2 - RADIUS); }
+  else if (!EXTRAS) { p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS); } // sadece ev
+  else { p.x = THREE.MathUtils.clamp(p.x, -YARD_X + 0.4 + RADIUS, YARD_X - 0.4 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -YARD_Z + 0.4 + RADIUS, YARD_Z - 0.4 - RADIUS); }
 }
 
 // ---------------------------- Telefon kontrolleri ----------------------------
@@ -801,8 +1035,9 @@ function tick() {
 
   if (joined && me) {
     const av = me.avatar;
-    av.specialT -= dt; av.stunT -= dt;
-    const playing = true;
+    av.specialT -= dt; av.stunT -= dt; me.slowT = (me.slowT || 0) - dt;
+    const blind = hsState && hsState.phase === 'count' && hsState.seeker === myId; // ebe sayarken kıpırdayamaz
+    const playing = !me.hidden && !blind;
     let mx = 0, mz = 0;
     if (av.stunT <= 0 && av.specialT <= 0 && playing) {
       if (keys.KeyW || keys.ArrowUp) mz -= 1; if (keys.KeyS || keys.ArrowDown) mz += 1;
@@ -816,7 +1051,7 @@ function tick() {
       // kameraya göre yön
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const wx = mx * cos + mz * sin, wz = -mx * sin + mz * cos;
-      const sp = running ? RUN : WALK;
+      const sp = (running ? RUN : WALK) * (me.slowT > 0 ? 0.5 : 1); // kartopu yiyen yavaşlar
       me.pos.x += wx * sp * dt; me.pos.z += wz * sp * dt;
       const targetR = Math.atan2(wx, wz);
       let dr = targetR - me.r; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); me.r += dr * Math.min(1, dt * 12);
@@ -830,11 +1065,13 @@ function tick() {
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
     if (anim !== 'special') av.play(anim);
     av.root.position.copy(me.pos); av.root.rotation.y = me.r;
+    av.root.visible = !me.hidden;
     av.update(dt, t);
+    updatePrompt();
 
-    // Hediye toplama & teslim
+    // Hediye toplama & teslim (saklambaçta kapalı)
     pickT -= dt;
-    if (pickT <= 0) {
+    if (pickT <= 0 && !hsState && !me.hidden) {
       if (!me.carrying) {
         for (const [id, m] of giftMeshes) if (Math.hypot(m.position.x - me.pos.x, m.position.z - me.pos.z) < 0.9) { send({ t: 'pickup', id }); pickT = 0.3; break; }
       } else if (Math.hypot(me.pos.x - TREE.x, me.pos.z - TREE.z) < 2.45) { send({ t: 'deliver' }); pickT = 0.3; }
@@ -865,11 +1102,18 @@ function tick() {
     av.root.rotation.z = av.stunT > 0 ? Math.sin(t * 20) * 0.08 : 0;
     av.update(dt, t);
   }
+  for (const [, r] of remotes) r.avatar.root.visible = !r.hidden; // saklananlar görünmez
   updateMonster(dt);
   updatePoofs(dt);
+  updateBalls(dt);
+  // Bodrumdayken dışarının ay ışığı içeri vurmasın
+  const dark = me && inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4);
+  moon.intensity += ((dark ? 0.05 : 1.0) - moon.intensity) * k;
+  hemi.intensity += ((dark ? 0.12 : 0.9) - hemi.intensity) * k;
+  warm.intensity += ((dark ? 0.12 : 0.35) - warm.intensity) * k;
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
-if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, get me() { return me; } };
+if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, collide, interaction, throwSnow, balls, remotes, get me() { return me; }, get hs() { return hsState; } };
