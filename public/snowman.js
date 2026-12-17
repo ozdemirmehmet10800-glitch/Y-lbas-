@@ -3,11 +3,16 @@
 // kardan adama eklenir: alt top, gövde, baş; sonra E ("Süsle") ile gözler + havuç burun, atkı, şapka. Herkes aynı kardan
 // adamı görür, birlikte yapılır. Bitince yapanlara puan verilir, bir süre durur, sonra erir.
 // Çizim: yığınlar + yapım yeri tek mesh, kardan adam tek mesh (köşe renkleriyle birleştirilmiş), yani 2 çizim çağrısı.
+// ⛄🏁 Kardan Adam Yarışı'nda ikinci yapım yeri ('sm2', ön bahçe) de açılır: yalnızca yarışta görünür (public/snowrace.js, snowrace-server.js).
+// Yarışta her takım yalnızca kendi yerine ekler; rakibin yerinde yalnızca ipucu çıkar.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sfx } from './sound.js'; // 🔊 sesler B4'ten (sm_take, sm_add, sm_deco, sm_done, sm_melt); dosya yoksa sessizce geçer
+import { sfx } from './sound.js';
+import { race } from './snowrace.js'; // ⛄🏁 yarış durumu (takımım, bitti mi); bu dosya yarışı etkinliklere de kaydeder // 🔊 sesler B4'ten (sm_take, sm_add, sm_deco, sm_done, sm_melt); dosya yoksa sessizce geçer
 
-let D = null, S = null, held = 0, man = null, piles = null, col = null, hud = null, pop = 0, popRaf = 0;
+let D = null, held = 0, piles = null, hud = null, popRaf = 0;
+const spots = [{ S: null, man: null, col: null, pop: 0 }, { S: null, man: null, col: null, pop: 0 }]; // 0: her zamanki yer ('sm'), 1: yarışın ikinci yeri ('sm2')
+const S0 = () => spots[0].S;
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const C = { snow: 0xf4f8ff, shade: 0xdfe8f5, coal: 0x1b1b22, carrot: 0xf08a24, scarf: 0xc8283c, hat: 0x26232b, band: 0xc8283c };
 
@@ -64,19 +69,28 @@ function buildPiles(s) {
   piles = setMesh(piles, g, D.scene);
 }
 
-function onState(s) {
-  const first = !S, grew = S && (s.st !== S.st || s.prog !== S.prog);
-  if (!first) soundFor(S, s);
-  S = s;
-  if (first) buildPiles(s);
-  if (!man) { man = new THREE.Group(); man.position.set(s.pos[0], 0, s.pos[1]); man.rotation.y = Math.atan2(-s.pos[0], -s.pos[1]); D.scene.add(man); } // eve doğru bakar
-  man.userData.mesh = setMesh(man.userData.mesh, buildMan(s.st, s.prog, s.need), man);
+function onState(s, i = 0) {
+  const sp = spots[i], prev = sp.S;
+  if (i === 1 && !s.on) { // ikinci yer yarış bitince kalkar
+    if (prev && prev.done) sfx('sm_melt', { pos: [prev.pos[0], 0, prev.pos[1]], range: 30 });
+    sp.S = null; race.st[1] = 0; race.over = false;
+    if (sp.man) { setMesh(sp.man.userData.mesh, [], sp.man); D.scene.remove(sp.man); sp.man = null; }
+    setCol(sp, 0); D.prompt?.(); return;
+  }
+  const grew = prev && (s.st !== prev.st || s.prog !== prev.prog);
+  if (prev) soundFor(prev, s);
+  sp.S = s; race.st[i] = s.st;
+  if (i === 0 && !piles) buildPiles(s);
+  if (!sp.man) { sp.man = new THREE.Group(); sp.man.position.set(s.pos[0], 0, s.pos[1]); sp.man.rotation.y = Math.atan2(-s.pos[0], -s.pos[1]); D.scene.add(sp.man); } // eve doğru bakar
+  sp.man.userData.mesh = setMesh(sp.man.userData.mesh, buildMan(s.st, s.prog, s.need), sp.man);
   // çarpışma: alt top yapıldıysa içinden geçilmez (üstüne çıkılabilir)
-  const top = s.st >= 3 ? 2.1 : s.st === 2 ? 1.6 : s.st === 1 ? 1.0 : 0;
-  if (col) { const i = D.colliders.indexOf(col); if (i >= 0) D.colliders.splice(i, 1); col = null; }
-  if (top) { col = [s.pos[0] - 0.45, s.pos[1] - 0.45, s.pos[0] + 0.45, s.pos[1] + 0.45, top]; D.colliders.push(col); }
-  if (grew) { pop = 1; if (!popRaf) popRaf = requestAnimationFrame(bounce); }
+  setCol(sp, s.st >= 3 ? 2.1 : s.st === 2 ? 1.6 : s.st === 1 ? 1.0 : 0);
+  if (grew) { sp.pop = 1; if (!popRaf) popRaf = requestAnimationFrame(bounce); }
   D.prompt?.(); // istem yenilensin
+}
+function setCol(sp, top) {
+  if (sp.col) { const i = D.colliders.indexOf(sp.col); if (i >= 0) D.colliders.splice(i, 1); sp.col = null; }
+  if (top) { const [x, z] = sp.S.pos; sp.col = [x - 0.45, z - 0.45, x + 0.45, z + 0.45, top]; D.colliders.push(sp.col); }
 }
 function soundFor(a, b) { // durum değişince çal: başkalarınınkini de duyarsın, kardan adamın yerinden (uzaklaştıkça kısılır)
   const o = { pos: [b.pos[0], 0, b.pos[1]], range: 30 };
@@ -85,11 +99,14 @@ function soundFor(a, b) { // durum değişince çal: başkalarınınkini de duya
   else if (b.st > a.st || b.prog > a.prog) sfx(a.need ? 'sm_add' : 'sm_deco', o); // kar eklendi / süs takıldı
 }
 function bounce() { // eklenince küçük bir zıplama
-  pop = Math.max(0, pop - 0.06);
-  const s = 1 + Math.sin(pop * Math.PI) * 0.08;
-  man.scale.set(s, 2 - s, s);
-  popRaf = pop > 0 ? requestAnimationFrame(bounce) : 0;
-  if (!popRaf) man.scale.set(1, 1, 1);
+  let any = false;
+  for (const sp of spots) {
+    if (!sp.man || sp.pop <= 0) continue;
+    sp.pop = Math.max(0, sp.pop - 0.06);
+    const s = 1 + Math.sin(sp.pop * Math.PI) * 0.08;
+    if (sp.pop > 0) { sp.man.scale.set(s, 2 - s, s); any = true; } else sp.man.scale.set(1, 1, 1);
+  }
+  popRaf = any ? requestAnimationFrame(bounce) : 0;
 }
 let hint = ''; // yalnızca yazı: eylem değil (E / telefon düğmesi başka eyleme düşebilsin)
 function showHud() {
@@ -100,7 +117,7 @@ function showHud() {
       'border-radius:10px;font:600 15px "Segoe UI",system-ui,sans-serif;pointer-events:none;display:none';
     (document.getElementById('hud') || document.body).appendChild(hud);
   }
-  hud.textContent = hint || `❄️ Elindeki kar: ${held}/${S?.hold || 5}`;
+  hud.textContent = hint || `❄️ Elindeki kar: ${held}/${S0()?.hold || 5}`;
   hud.style.display = hint || held > 0 ? 'block' : 'none';
 }
 function setHint(t) { if (t !== hint) { hint = t; showHud(); } }
@@ -115,9 +132,11 @@ export function initSnowman(deps) { // deps: { scene, ws, send, colliders, getFe
   D = deps;
   D.ws.addEventListener('message', e => {
     const d = e.data;
-    if (typeof d !== 'string' || !d.startsWith('{"t":"sm')) return;
+    if (typeof d !== 'string') return;
+    if (d.startsWith('{"t":"hello"') || d.startsWith('{"t":"resumed"')) { race.myId = JSON.parse(d).id; return; } // ⛄🏁 takımımı bulmak için kendi id'm
+    if (!d.startsWith('{"t":"sm')) return;
     const m = JSON.parse(d);
-    if (m.t === 'sm') onState(m); else if (m.t === 'smc') setHeld(m.n);
+    if (m.t === 'sm') onState(m); else if (m.t === 'sm2') onState(m, 1); else if (m.t === 'smc') setHeld(m.n);
   });
 }
 
@@ -126,24 +145,31 @@ export function snowmanAction(me) {
   const a = snowmanAct(me); if (!a || a.act) setHint(''); return a && a.act ? a : null; // ipucunun eylemi yok: null döner
 }
 function snowmanAct(me) {
+  const S = S0();
   if (!S || !D.getFeat().yard || !D.canAct() || me.pos.y > 0.6) return null;
-  const x = me.pos.x, z = me.pos.z;
+  const x = me.pos.x, z = me.pos.z, hold = S.hold || 5;
+  const i = spots.findIndex(sp => sp.S && Math.hypot(x - sp.S.pos[0], z - sp.S.pos[1]) < 1.9), at = i >= 0 ? spots[i].S : null;
+  const atPile = S.piles.some(([px, pz]) => Math.hypot(x - px, z - pz) < 1.7);
   if (me.cup) { // elde ürün varken eylem yok (E iç/ye olarak kalsın), yalnızca ipucu
-    const near = (!S.done && Math.hypot(x - S.pos[0], z - S.pos[1]) < 1.9) || S.piles.some(([px, pz]) => Math.hypot(x - px, z - pz) < 1.7);
-    if (!near) return null;
+    if (!(at && !at.done) && !atPile) return null;
     setHint('⛄ Önce elindekini bitir, sonra kar topla'); return { act: null };
   }
-  if (Math.hypot(x - S.pos[0], z - S.pos[1]) < 1.9) {
-    if (S.done) return null;
-    if (S.need) {
-      if (!held) { setHint(`⛄ Kardan adam (${S.n}): önce kar yığınından kar topla`); return { act: null }; }
-      return { btn: 'Ekle', text: `⛄ Kar ekle: ${S.n} (${S.prog}/${S.need})`, act: () => D.send({ t: 'sm_add' }) };
+  if (at) {
+    if (race.on || race.over || i === 1) { // ⛄🏁 yarış: yalnızca kendi takımının yeri
+      const mine = race.mine();
+      if (race.over) { setHint('⛄ Yarış bitti, yerler birazdan sıfırlanıyor'); return { act: null }; }
+      if (!mine) { setHint('⛄ Bu yarışta takımın yok: izle, sonrakine katıl'); return { act: null }; }
+      if (race.spotOf(mine) !== i) { setHint(`⛄ Burası ${race.label(i)} takımın yeri; seninki ${race.where(mine)}`); return { act: null }; }
     }
-    return { btn: 'Süsle', text: `⛄ Kardan adama ${S.n} tak`, act: () => D.send({ t: 'sm_add' }) };
+    if (at.done) return null;
+    if (at.need) {
+      if (!held) { setHint(`⛄ Kardan adam (${at.n}): önce kar yığınından kar topla`); return { act: null }; }
+      return { btn: 'Ekle', text: `⛄ Kar ekle: ${at.n} (${at.prog}/${at.need})`, act: () => D.send({ t: 'sm_add' }) };
+    }
+    return { btn: 'Süsle', text: `⛄ Kardan adama ${at.n} tak`, act: () => D.send({ t: 'sm_add' }) };
   }
-  const atPile = S.piles.some(([px, pz]) => Math.hypot(x - px, z - pz) < 1.7);
-  if (atPile && held >= (S.hold || 5)) { setHint(`❄️ Elin dolu (${held}/${S.hold || 5}): kardan adama götür`); return { act: null }; }
+  if (atPile && held >= hold) { setHint(`❄️ Elin dolu (${held}/${hold}): ${race.on && race.mine() ? `${race.where(race.mine())}ki yerine götür` : 'kardan adama götür'}`); return { act: null }; }
   if (atPile)
-    return { btn: 'Topla', text: `❄️ Kar topla (${held}/${S.hold || 5})`, act: () => D.send({ t: 'sm_take' }) };
+    return { btn: 'Topla', text: `❄️ Kar topla (${held}/${hold})`, act: () => D.send({ t: 'sm_take' }) };
   return null;
 }
