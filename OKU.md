@@ -13,6 +13,7 @@
 - Normal hediye = 1 puan, altın hediye = 3 puan.
 - **F**: özel hareket (Enes: uçan tekme, Serenay: dans, Berkay: çekiç darbesi, Ahri: kuyruk savurma, Lee Sin: sıçrayış). Yakınındaki oyuncu sersemler ve taşıdığı hediyeyi düşürür.
 - **WASD** yürü, **Shift** koş, **Boşluk** zıpla, **Enter** sohbet, fare ile kamera. Telefonda 💬 düğmesi sohbeti açar. Telefonda "Zıpla" düğmesi.
+- **Eşyaların üstüne zıplanır:** yatak, kanepe, sehpa, sandalye, yemek masası, şifonyer, mutfak tezgâhı, fıçılar, sandıklar, bahçedeki kayalar ve çalılar. Sandalyeden masaya, tezgâhtan buzdolabına basamak basamak çıkılır. Duvarlar, pencereler, ağaç ve kardan adam aşılamaz; kenardan yürüyünce aşağı düşersin.
 
 ## Karakterler
 Enes, Serenay ve Berkay. **T** tuşuyla (telefonda 🥋 / 🦊 butonu) istediğin zaman dönüşürsün, tekrar basınca geri dönersin:
