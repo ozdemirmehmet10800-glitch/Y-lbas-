@@ -35,9 +35,17 @@ Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (te
 
 İçme hareketi her karaktere ayrı animasyon olarak yüklenmedi, kodla yapılıyor. Bütün karakterler (Enes, Serenay, Berkay, Ahri, Lee Sin) aynı iskelete sahip: RightArm, RightForeArm, RightHand, Head. Oyun sağ kolu bu kemiklerle ağza kaldırıyor (iki kemikli IK) ve bardağı ele koyuyor. Bu yüzden yeni bir karakter eklenince içme hareketi onda da kendiliğinden çalışır. Aga test karakterlerinde kol parçası döndürülür.
 
+## 🎄 Yılbaşı dekoru
+Ev, kafe ve bahçe yeni eşyalarla süslendi:
+- **Ev:** Şöminenin iki yanında fındıkkıran askerler, ön kapının iki yanında Atatürk çiçekleri, mutfak tezgâhında zencefilli kurabiye ev, yatak odasında uzun şifonyer.
+- **Kafe:** Sağ köşede süslü küçük çam ve altında hediyeler, tezgâhın iki ucunda bar tabureleri, kanepenin üstünde çelenk, çıkış kapısının iki yanında çiçekler.
+- **Bahçe:** Ön kapıda çelenkler, kapıdan banka uzanan taş patika, iki yanında şeker kamışları ve sokak lambaları, eve bakan bir bank. Ayrıca hediyeli Noel Baba kızağı, arka bahçede iki lamba, doğu duvarında karlı odun yığını, küçük bir kardan adam, çıplak kış ağaçları ve kayalar var. Çitin ve evin dış duvarlarının tepesinde yanıp sönen ışık zincirleri dolaşıyor.
+
+Her eşyaya çarpılır. Kızağın, bankın, taburelerin, odun yığınının, kayaların ve çiçek saksılarının üstüne zıplanır. Lambalara, ağaçlara, şeker kamışlarına, fındıkkıranlara ve kardan adama çıkılmaz. Bar taburelerine ve banka oturulur. Kod `public/props.js` içinde; çoğu eşya dosyasız, kodla çizilir.
+
 ## Kullanılan hazır modeller (hepsi CC0 / kamu malı)
-- Ev eşyaları: Modular House Collection — Fertile Soil Productions
-- Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius
+- Ev eşyaları: Modular House Collection — Fertile Soil Productions (yılbaşı dekorunda: bar taburesi, uzun şifonyer)
+- Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius (yılbaşı dekorunda: DeadTree_1 ve DeadTree_3 çıplak kış ağaçları, Rock_Medium_3; ağaç kabuğu dokusu 512 piksele küçültüldü)
 PSX paketleri lisansları yapay zekâ ile kullanımı yasakladığı için oyuna konmadı.
 
 ## Canavar: Uzun Adam

@@ -4,6 +4,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
+import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 
 // ------------------------------------------------------------------
 // Karakter tanımları. 3. karakter: public/models/karakter3.glb dosyasını koy.
@@ -368,7 +369,8 @@ for (const [name, x, z, h] of [['Rock_Medium_1', -12, -12.8, 1.1], ['Rock_Medium
     colliders.push(col); solidProps.push({ o, box: b, col }); // kaya ve çalıların üstüne çıkılır
   }));
 }
-Promise.allSettled(propLoads).then(() => { const t0 = performance.now(); refineColliders(); refineColliders.ms = performance.now() - t0; }); // bütün eşyalar yüklenince üst yüzeyleri ölç
+addDecor({ scene, prop, nature, mat, colliders, solidProps, propLoads, WALL_TOP, LCOL, CAFE, snowmanMesh, giftMesh }); // 🎄 props.js
+setTimeout(() => Promise.allSettled(propLoads).then(() => { const t0 = performance.now(); refineColliders(); refineColliders.ms = performance.now() - t0; })); // bütün eşyalar (kafe dahil) yüklenince üst yüzeyleri ölç
 
 // --- Çit (bahçe sınırı)
 {
