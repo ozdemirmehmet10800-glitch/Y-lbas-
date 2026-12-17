@@ -5,6 +5,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
+import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 
 // ------------------------------------------------------------------
 // Karakter tanımları. 3. karakter: public/models/karakter3.glb dosyasını koy.
@@ -39,7 +40,7 @@ const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.8, GRAVITY = 15; // zıpl
 const STEP = 0.2, FOOT = 0.2, WALL_TOP = 99;
 
 // ---------------------------- Sahne -------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: qualityAA(), powerPreference: 'high-performance' }); // ⚙️ kenar yumuşatma yalnızca Yüksek kalitede
 const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (TOUCH) document.body.classList.add('touch');
 renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
@@ -1519,6 +1520,7 @@ function tick() {
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
+initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
 if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, collide, groundAt, keys, refineColliders, interaction, throwSnow, balls, remotes, get me() { return me; }, get hs() { return hsState; }, get feat() { return feat; }, setPower, toggleAdmin };

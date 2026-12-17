@@ -43,6 +43,23 @@ Ev, kafe ve bahçe yeni eşyalarla süslendi:
 
 Her eşyaya çarpılır. Kızağın, bankın, taburelerin, odun yığınının, kayaların ve çiçek saksılarının üstüne zıplanır. Lambalara, ağaçlara, şeker kamışlarına, fındıkkıranlara ve kardan adama çıkılmaz. Bar taburelerine ve banka oturulur. Kod `public/props.js` içinde; çoğu eşya dosyasız, kodla çizilir.
 
+## ⚙️ Görüntü kalitesi ve FPS
+Sol üstteki ⚙️ düğmesi (telefonda alt sırada) kalite panelini açar: **Otomatik**, **Yüksek**, **Orta**, **Düşük**. Seçim tarayıcıda kalır. Panelden **FPS göstergesi** açılırsa ekranın üst ortasında kare hızı ve geçerli seviye görünür.
+- **Yüksek:** keskin görüntü (piksel oranı 2'ye kadar), yumuşak ve büyük gölgeler, bütün kar, bütün süsler, kenar yumuşatma.
+- **Orta:** piksel oranı en fazla 1.25, basit gölge (1024, iki karede bir yenilenir), karın %60'ı, çit dışındaki ağaçlar yok, görüş biraz kısa.
+- **Düşük:** daha düşük çözünürlük, gölge yok, karın %30'u, ışık zincirleri ve lamba haleleri yok, görüş kısa. Zayıf bilgisayar ve telefonlar için.
+- **Otomatik** (varsayılan): bilgisayarda Yüksek'ten, telefonda Orta'dan başlar. Kare hızı 4 saniye boyunca 40'ın altında kalırsa bir kademe düşer. Hızlıysa oturum başına bir kez bir kademe yükselmeyi dener. Bir kez düştüyse o oturumda bir daha yükselmez. Düştüğü seviye bir sonraki açılışta hatırlanır.
+- Kenar yumuşatma yalnızca sayfa yenilenince değişir.
+
+Her seviyede çalışan hızlandırmalar (görüntü aynı kalır):
+- Hazır eşyalar bölge başına tek parçada çizilir.
+- Yüzlerce yılbaşı ampulü tek çizimde çizilir.
+- Yalnızca bulunduğun bölgenin (ev, kafe ya da bodrum) lambaları açıktır.
+- Küçük süsler gölge düşürmez.
+- Kafede ve bodrumda ay gölgesi yenilenmez.
+
+Bunlarla çizim çağrısı evde 1524'ten 454'e, bahçede 2057'den 555'e, kafede 1024'ten 58'e indi. Kod `public/quality.js` içinde. Diğer kodlar geçerli seviyeyi `document.body.dataset.quality` alanından okur, değişimleri `yh-quality` olayıyla duyar.
+
 ## Kullanılan hazır modeller (hepsi CC0 / kamu malı)
 - Ev eşyaları: Modular House Collection — Fertile Soil Productions (yılbaşı dekorunda: bar taburesi, uzun şifonyer)
 - Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius (yılbaşı dekorunda: DeadTree_1 ve DeadTree_3 çıplak kış ağaçları, Rock_Medium_3; ağaç kabuğu dokusu 512 piksele küçültüldü)
