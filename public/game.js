@@ -12,6 +12,7 @@ const CHARS = {
   1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme' },
   2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı' },
   3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
+  4: { name: 'Tilki', icon: '🦊', file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true, desc: 'Çevik tilki kız. Özel hareketi: Kuyruk Savurma' },
 };
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
@@ -343,6 +344,8 @@ async function loadChar(c) {
   return gltfCache[file];
 }
 
+const _tq1 = new THREE.Quaternion(), _tq2 = new THREE.Quaternion(), _tq3 = new THREE.Quaternion(), _tq4 = new THREE.Quaternion();
+const _tv1 = new THREE.Vector3(), _tv2 = new THREE.Vector3(), _tv3 = new THREE.Vector3();
 class Avatar {
   constructor(char, name, isMe) {
     this.char = char; this.isMe = isMe; this.root = new THREE.Group(); scene.add(this.root);
@@ -368,7 +371,41 @@ class Avatar {
     if (run) this.actions.run = this.mixer.clipAction(run);
     if (special) { const a = this.mixer.clipAction(special); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.actions.special = a; this.specialDur = special.duration; }
     if (walk) { const idle = this.mixer.clipAction(walk.clone()); idle.timeScale = 0; this.actions.idle = idle; }
+    if (CHARS[this.char].specialSpin) this.specialDur = 1.0;
+    // Kuyruk kemikleri (Tail_01, Tail_02...) varsa kodla sallanır
+    const tail = [];
+    model.traverse(o => { if (o.isBone && /^Tail_\d+$/.test(o.name)) tail.push(o); });
+    if (tail.length) {
+      tail.sort((a, b) => a.name.localeCompare(b.name));
+      this.model = model; this.tail = tail.map(b => ({ b, rest: b.quaternion.clone() }));
+      this.tailPhase = 0; this.tailTurn = 0; this.prevYaw = null;
+    }
     this.play(this.animName, true);
+  }
+  updateTail(dt) {
+    const spin = this.specialT > 0 && CHARS[this.char].specialSpin;
+    const mode = spin ? 3 : this.animName === 'run' ? 2 : this.animName === 'walk' ? 1 : 0;
+    const freq = [1.6, 4.2, 6.5, 11][mode], amp = [0.07, 0.12, 0.17, 0.32][mode];
+    this.tailPhase += dt * freq;
+    // dönerken kuyruk geriden gelsin
+    const yaw = this.root.rotation.y;
+    if (this.prevYaw === null) this.prevYaw = yaw;
+    const dy = Math.atan2(Math.sin(yaw - this.prevYaw), Math.cos(yaw - this.prevYaw)); this.prevYaw = yaw;
+    const turn = THREE.MathUtils.clamp(dy / Math.max(dt, 1e-3), -5, 5);
+    this.tailTurn += (turn - this.tailTurn) * Math.min(1, dt * 5);
+    // Kuyruk Savurma: gövde bir tur döner
+    if (this.model) this.model.rotation.y = spin ? (1 - Math.max(0, this.specialT) / this.specialDur) * Math.PI * 2 : 0;
+    this.model.getWorldQuaternion(_tq1);
+    const side = _tv1.set(0, 0, 1).applyQuaternion(_tq1), up = _tv2.set(1, 0, 0).applyQuaternion(_tq1);
+    this.tail.forEach(({ b, rest }, i) => {
+      const k = 0.55 + i * 0.13;
+      const a = (Math.sin(this.tailPhase - i * 0.55) * amp - this.tailTurn * 0.035) * k;
+      const lift = (mode >= 2 ? Math.sin(this.tailPhase * 2 - i * 0.5) * amp * 0.35 : Math.sin(this.tailPhase * 0.7 + i) * 0.02) * k;
+      b.parent.getWorldQuaternion(_tq2).invert();
+      _tq3.setFromAxisAngle(_tv3.copy(side).applyQuaternion(_tq2), a);
+      _tq4.setFromAxisAngle(_tv3.copy(up).applyQuaternion(_tq2), lift);
+      b.quaternion.copy(_tq3).multiply(_tq4).multiply(rest);
+    });
   }
   play(name, force) {
     if (!force && name === this.animName) return;
@@ -394,6 +431,7 @@ class Avatar {
   }
   update(dt, t) {
     if (this.mixer) this.mixer.update(dt);
+    if (this.tail) this.updateTail(dt);
     if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
     this.label.visible = !this.isMe;
   }
@@ -478,7 +516,7 @@ function renderCards() {
   const key = selChar + '|' + lastSnap?.hasChar3 + '|' + (lastSnap?.players || []).map(p => p.id + ':' + p.char + ':' + p.name).join(',');
   if (key === cardsKey) return; cardsKey = key;
   const taken = new Set((lastSnap?.players || []).filter(p => p.id !== myId).map(p => p.char));
-  $('cards').innerHTML = [1, 2, 3].map(c => {
+  $('cards').innerHTML = [1, 2, 3, 4].map(c => {
     const ch = CHARS[c];
     const t = taken.has(c), owner = (lastSnap?.players || []).find(p => p.char === c && p.id !== myId);
     const desc = ch.desc;
