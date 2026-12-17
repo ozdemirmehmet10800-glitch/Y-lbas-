@@ -14,7 +14,7 @@ const CHARS = {
   3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
 };
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
-const WALK = 2.6, RUN = 5.0, RADIUS = 0.35;
+const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
 
 // ---------------------------- Sahne -------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -448,7 +448,7 @@ $('joinBtn').onclick = () => {
 
 function startLocal(char, p) {
   joined = true; myChar = char;
-  me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3() };
+  me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3(), vy: 0 };
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
   lockPointer();
@@ -516,6 +516,7 @@ const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyF') special();
+  if (e.code === 'Space') { e.preventDefault(); jump(); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
 let yaw = 0, pitch = 0.45, dragging = false;
@@ -549,6 +550,8 @@ let runOn = false, look = { id: null, x: 0, y: 0 };
 const joyBase = $('joy'), joyKnob = $('joyKnob');
 function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' }); }
 $('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
+function jump() { if (joined && me.pos.y <= 0.001 && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; beep(520, 0.08, 'sine'); } }
+$('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); jump(); }, { passive: false });
 $('btnRun').addEventListener('touchstart', e => { e.preventDefault(); runOn = !runOn; $('btnRun').classList.toggle('on', runOn); }, { passive: false });
 const R = 55; // joystick yarıçapı (px)
 addEventListener('touchstart', e => {
@@ -631,6 +634,9 @@ function tick() {
       anim = running ? 'run' : 'walk';
     }
     collide(me.pos);
+    // Zıplama / yerçekimi
+    me.vy -= GRAVITY * dt; me.pos.y += me.vy * dt;
+    if (me.pos.y <= 0) { me.pos.y = 0; me.vy = 0; }
     if (av.specialT > 0) anim = 'special';
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
     if (anim !== 'special') av.play(anim);
@@ -645,7 +651,7 @@ function tick() {
       } else if (Math.hypot(me.pos.x - TREE.x, me.pos.z - TREE.z) < 2.45) { send({ t: 'deliver' }); pickT = 0.3; }
     }
     sendT -= dt;
-    if (sendT <= 0) { sendT = 0.066; send({ t: 'state', p: [+me.pos.x.toFixed(3), 0, +me.pos.z.toFixed(3)], r: +me.r.toFixed(3), anim }); }
+    if (sendT <= 0) { sendT = 0.066; send({ t: 'state', p: [+me.pos.x.toFixed(3), +me.pos.y.toFixed(3), +me.pos.z.toFixed(3)], r: +me.r.toFixed(3), anim }); }
 
     // Kamera (duvarlara girmesin)
     if (!window.dbgFreeCam) {
