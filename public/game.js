@@ -15,7 +15,12 @@ const CHARS = {
   // Dönüşümler lobide seçilmez: Serenay T tuşuyla Ahri'ye, Enes Lee Sin'e dönüşür
   4: { name: 'Ahri', icon: '🦊', dat: "Ahri'ye", file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true },
   5: { name: 'Lee Sin', icon: '🥋', dat: "Lee Sin'e", file: '/models/karakter5.glb', special: 'Sıçrayış' },
+  // 🧪 Claude'un test karakterleri: güncellemeler Enes/Serenay/Berkay yerine bunlarla denenir. Model dosyası yok, kodla çizilir.
+  6: { name: 'Aga1', icon: '🟠', color: 0xd97757, special: 'Test Döngüsü' },
+  7: { name: 'Aga2', icon: '🟢', color: 0x3fa66b, special: 'Test Döngüsü' },
+  8: { name: 'Aga3', icon: '🟣', color: 0x8e6ad8, special: 'Test Döngüsü' },
 };
+const TEST_CHARS = [6, 7, 8];
 const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
 // Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: Berkay (admin) 👑 panelinden açar/kapatır.
 // Açık/kapalı bilgisi sunucudan gelir (snapshot.feat).
@@ -458,6 +463,7 @@ class Avatar {
     this.ready = this.load();
   }
   async load() {
+    if (CHARS[this.char].color) return this.buildTest(CHARS[this.char].color); // 🧪 Aga1-3
     const gltf = await loadChar(this.char);
     if (!gltf) return;
     const model = SkeletonUtils.clone(gltf.scene);
@@ -532,9 +538,40 @@ class Avatar {
     clearTimeout(this.bubbleT);
     this.bubbleT = setTimeout(() => { if (this.bubble) { this.root.remove(this.bubble); this.bubble = null; } }, 5000);
   }
+  // 🧪 Claude'un test karakteri (Aga1-3): model dosyası yok, basit şekillerle çizilir, yürüyüşü kodla yapılır
+  buildTest(color) {
+    const G = Avatar.testGeo ||= {
+      body: new THREE.CapsuleGeometry(0.3, 0.5, 6, 14), head: new THREE.SphereGeometry(0.28, 20, 14),
+      eye: new THREE.SphereGeometry(0.05, 10, 8), limb: new THREE.CapsuleGeometry(0.075, 0.32, 4, 8),
+      stick: new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6), ball: new THREE.SphereGeometry(0.07, 10, 8),
+    };
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.55 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a2e, roughness: 0.3 });
+    const glow = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 0.9 });
+    const model = new THREE.Group();
+    const add = (geo, m, x, y, z, parent = model) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+    add(G.body, mat, 0, 0.95, 0); add(G.head, mat, 0, 1.6, 0);
+    add(G.eye, dark, -0.1, 1.64, 0.24); add(G.eye, dark, 0.1, 1.64, 0.24);
+    add(G.stick, dark, 0, 1.92, 0); add(G.ball, glow, 0, 2.0, 0); // anten
+    const limb = (x, y) => { const pivot = new THREE.Group(); pivot.position.set(x, y, 0); model.add(pivot); add(G.limb, mat, 0, -0.22, 0, pivot); return pivot; };
+    this.legs = [limb(-0.14, 0.48), limb(0.14, 0.48)];
+    this.arms = [limb(-0.4, 1.28), limb(0.4, 1.28)];
+    this.root.add(model); this.model = model; this.walkPh = 0; this.specialDur = 0.9;
+  }
+  updateTest(dt, t) { // yürü / koş / özel hareket (dönerek zıplar)
+    const k = this.animName === 'run' ? 2 : this.animName === 'walk' ? 1 : 0;
+    this.walkPh += dt * [0, 8, 13][k];
+    const sw = Math.sin(this.walkPh) * [0, 0.55, 0.85][k];
+    this.legs[0].rotation.x = sw; this.legs[1].rotation.x = -sw;
+    this.arms[0].rotation.x = -sw * 0.8; this.arms[1].rotation.x = sw * 0.8;
+    const sp = this.specialT > 0 ? 1 - this.specialT / this.specialDur : -1;
+    this.model.rotation.y = sp >= 0 ? sp * Math.PI * 2 : 0;
+    this.model.position.y = sp >= 0 ? Math.sin(sp * Math.PI) * 0.6 : k ? Math.abs(Math.sin(this.walkPh)) * 0.05 * k : (Math.sin(t * 2) + 1) * 0.01;
+  }
   update(dt, t) {
     if (this.mixer) this.mixer.update(dt);
     if (this.tail) this.updateTail(dt);
+    if (this.legs) this.updateTest(dt, t);
     if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
     this.label.visible = !this.isMe;
   }
@@ -741,14 +778,17 @@ function renderCards() {
   const key = selChar + '|' + lastSnap?.hasChar3 + '|' + (lastSnap?.players || []).map(p => p.id + ':' + p.char + ':' + p.name).join(',');
   if (key === cardsKey) return; cardsKey = key;
   const taken = new Set((lastSnap?.players || []).filter(p => p.id !== myId).map(p => p.char));
-  $('cards').innerHTML = [1, 2, 3].map(c => {
-    const ch = CHARS[c];
+  const card = c => {
+    const ch = CHARS[c], test = TEST_CHARS.includes(c);
     const t = taken.has(c), owner = (lastSnap?.players || []).find(p => p.char === c && p.id !== myId);
     const desc = ch.desc;
-    return `<div class="card ${selChar === c ? 'sel' : ''} ${t ? 'taken' : ''}" data-c="${c}">
+    return `<div class="card ${test ? 'test' : ''} ${selChar === c ? 'sel' : ''} ${t ? 'taken' : ''}" data-c="${c}">
       <div class="ico">${ch.icon}</div><b>${ch.name}</b>
-      <small>${desc}</small>${t ? `<small style="color:#ffd166;margin-top:6px">${owner.name} seçti</small>` : ''}</div>`;
-  }).join('');
+      ${desc ? `<small>${desc}</small>` : ''}${t ? `<small style="color:#ffd166;margin-top:6px">${test ? 'kullanımda' : owner.name + ' seçti'}</small>` : ''}</div>`;
+  };
+  // 🧪 Aga1-3 ayrı, küçük bir satırda: Claude güncellemeleri bunlarla dener
+  $('cards').innerHTML = [1, 2, 3].map(card).join('') +
+    `<div class="testrow"><div class="testhead">🧪 Test karakterleri: Claude güncellemeleri bunlarla dener</div>${TEST_CHARS.map(card).join('')}</div>`;
   for (const el of document.querySelectorAll('.card')) el.onclick = () => { const c = +el.dataset.c; if (!taken.has(c)) { selChar = c; renderCards(); } };
 }
 renderCards();
@@ -862,7 +902,7 @@ function onFx(m) {
     else feed(`😱 Uzun Adam ${m.name} peşinde!`);
   } else if (m.kind === 'caught') {
     if (m.id === myId) { big('Uzun Adam seni yakaladı! 😵'); beep(55, 1.5, 'sawtooth', 0, 0.12); beep(110, 0.4, 'square', 0, 0.08); }
-    else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i" })[m.name] || m.name} yakaladı!`);
+    else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i", Aga1: "Aga1'i", Aga2: "Aga2'yi", Aga3: "Aga3'ü" })[m.name] || m.name} yakaladı!`);
   } else if (m.kind === 'snow') {
     if (m.id === myId) { const b = balls.get('c' + m.cid); if (b) { balls.delete('c' + m.cid); balls.set(m.bid, b); } }
     else spawnBall(m.bid, m.p, m.v);

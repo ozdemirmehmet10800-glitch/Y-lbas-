@@ -21,6 +21,9 @@ Enes, Serenay ve Berkay. **T** tuşuyla (telefonda 🥋 / 🦊 butonu) istediği
 
 Ahri ve Lee Sin lobide ayrıca seçilmez. Modeller `public/models/` klasöründe (karakter1–karakter5; karakter5 = Lee Sin). Ahri'nin kuyruğunda Blender ile eklenmiş Tail_01–Tail_06 kemikleri var; kuyruk oyunda kodla sallanır.
 
+### 🧪 Test karakterleri: Aga1, Aga2, Aga3
+Claude'un eklediği test karakterleri. Lobide alttaki küçük satırda durur. **Güncellemeler test edilirken Enes, Serenay ve Berkay değil bu üçü kullanılır.** Model dosyaları yok, kodla çizilirler (Aga1 turuncu 🟠, Aga2 yeşil 🟢, Aga3 mor 🟣). Özel hareketleri (**F**) dönerek zıplamak; dönüşmezler, admin değiller.
+
 ## Telefonda oynama
 Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır: kamera. "Koş" düğmesi koşmayı açar/kapatır, "Özel" düğmesi özel hareketi yapar. Yan çevirmek (yatay) daha rahat.
 
