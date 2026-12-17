@@ -66,7 +66,8 @@ function snapshot() {
   return { t: 'snap', phase, hasChar3: hasChar3(),
     players: [...players.values()].filter(p => p.joined).map(p => ({ id: p.id, name: p.name, char: p.char,
       p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false, score: p.score })),
-    gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold })) };
+    gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold })),
+    monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim } };
 }
 
 
@@ -135,7 +136,53 @@ wss.on('connection', ws => {
 
 const TREE = [-7.5, -4.5]; // ağacın x,z konumu (istemcide de aynı)
 
+// ---------------- Canavar (Uzun Adam): evin dışında dolaşır, ara sıra pencereden bakar ----------------
+// Ev: x -10..10, z -7..7. Canavar evin 2,5 m dışındaki dikdörtgen yolda yürür.
+// w: pencere -> [bakma noktası x, z, yüz yönü]
+const PATH = [
+  { x: -12.5, z: -9.5 },
+  { x: 0, z: -9.5, w: [0, -7.9, 0] }, { x: 7, z: -9.5, w: [7, -7.9, 0] },
+  { x: 12.5, z: -9.5 },
+  { x: 12.5, z: -3, w: [10.9, -3, -Math.PI / 2] }, { x: 12.5, z: 3.5, w: [10.9, 3.5, -Math.PI / 2] },
+  { x: 12.5, z: 9.5 },
+  { x: 6, z: 9.5, w: [6, 7.9, Math.PI] }, { x: 0, z: 9.5, w: [0, 7.9, Math.PI] }, { x: -6, z: 9.5, w: [-6, 7.9, Math.PI] },
+  { x: -12.5, z: 9.5 },
+  { x: -12.5, z: 0, w: [-10.9, 0, Math.PI / 2] },
+];
+const MONSTER_SPEED = 1.1;
+const monster = { x: -12.5, z: -9.5, r: 0, anim: 'idle', i: 0, dir: 1, mode: 'walk', tx: 0, tz: 0, wait: 2, lastStare: 0 };
+function monsterTarget() { const pt = PATH[monster.i]; monster.tx = pt.x; monster.tz = pt.z; }
+monsterTarget();
+function monsterStep(dt) {
+  const m = monster;
+  if (m.wait > 0) { m.wait -= dt; m.anim = 'idle'; if (m.wait > 0) return; }
+  const dx = m.tx - m.x, dz = m.tz - m.z, d = Math.hypot(dx, dz);
+  if (d > 0.05) {
+    const step = Math.min(d, MONSTER_SPEED * dt);
+    m.x += dx / d * step; m.z += dz / d * step; m.r = Math.atan2(dx, dz); m.anim = 'walk';
+    return;
+  }
+  const pt = PATH[m.i];
+  if (m.mode === 'walk') {
+    if (pt.w && Date.now() - m.lastStare > 15000 && Math.random() < 0.5) {
+      m.mode = 'approach'; m.tx = pt.w[0]; m.tz = pt.w[1]; return;
+    }
+    if (Math.random() < 0.15) m.wait = 1.5 + Math.random() * 2.5;      // ara sıra durup bekler
+    if (Math.random() < 0.08) m.dir *= -1;                               // bazen geri döner
+    m.i = (m.i + m.dir + PATH.length) % PATH.length; monsterTarget();
+  } else if (m.mode === 'approach') {                                    // pencereye vardı: içeri bakar
+    m.mode = 'stare'; m.r = pt.w[2]; m.wait = 5 + Math.random() * 4; m.lastStare = Date.now();
+    broadcast({ t: 'fx', kind: 'stare', p: [pt.w[0], 0, pt.w[1]] });
+  } else if (m.mode === 'stare') {                                       // geri çekilir
+    m.mode = 'leave'; m.tx = pt.x; m.tz = pt.z;
+  } else if (m.mode === 'leave') {
+    m.mode = 'walk'; m.i = (m.i + m.dir + PATH.length) % PATH.length; monsterTarget();
+  }
+}
+
+let lastTick = Date.now();
 setInterval(() => {
+  const now = Date.now(); monsterStep(Math.min(0.2, (now - lastTick) / 1000)); lastTick = now;
   broadcast(snapshot());
 }, 66);
 

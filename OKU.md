@@ -24,3 +24,7 @@ Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır
 - Ev eşyaları: Modular House Collection — Fertile Soil Productions
 - Dış mekân ağaç, kaya, çalı: Stylized Nature MegaKit — Quaternius
 PSX paketleri lisansları yapay zekâ ile kullanımı yasakladığı için oyuna konmadı.
+
+## Canavar: Uzun Adam
+Evin dışında dolaşır, ara sıra bir pencerenin önünde durup içeri bakar. Oyunculara saldırmaz, onunla dövüşülmez.
+Model: `public/models/canavar.glb` (Karanlık projesi; temel model ve animasyonlar Quaternius CC0).

@@ -400,6 +400,36 @@ class Avatar {
   dispose() { scene.remove(this.root); }
 }
 
+// ---------------------------- Canavar (Uzun Adam) ----------------------------
+const monster = { root: new THREE.Group(), target: new THREE.Vector3(-12.5, 0, -9.5), r: 0, anim: 'idle', mixer: null, actions: {}, cur: null, seen: false };
+monster.root.visible = false; scene.add(monster.root);
+loader.loadAsync('/models/canavar.glb').then(g => {
+  const m = g.scene;
+  m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  monster.root.add(m);
+  monster.mixer = new THREE.AnimationMixer(m);
+  for (const [k, n] of [['idle', 'Idle_Loop'], ['walk', 'Walk_Loop']]) {
+    const c = g.animations.find(a => a.name === n); if (c) monster.actions[k] = monster.mixer.clipAction(c);
+  }
+  monsterPlay(monster.anim, true);
+}).catch(() => {});
+function monsterPlay(name, force) {
+  if (!force && name === monster.anim) return;
+  monster.anim = name;
+  const a = monster.actions[name]; if (!a) return;
+  a.reset().fadeIn(0.3).play(); if (name === 'walk') a.timeScale = 0.8;
+  if (monster.cur && monster.cur !== a) monster.cur.fadeOut(0.3);
+  monster.cur = a;
+}
+function updateMonster(dt) {
+  if (!monster.seen) return;
+  monster.root.visible = true;
+  monster.root.position.lerp(monster.target, Math.min(1, dt * 6));
+  let dr = monster.r - monster.root.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+  monster.root.rotation.y += dr * Math.min(1, dt * 5);
+  monster.mixer?.update(dt);
+}
+
 function makeBubble(text) {
   const cv = document.createElement('canvas'), g = cv.getContext('2d');
   cv.width = 512; g.font = '28px Segoe UI, sans-serif';
@@ -479,6 +509,10 @@ function onSnap(s) {
   lastSnap = s;
   if (!joined) { renderCards(); return; }
   syncGifts(s.gifts);
+  if (s.monster) {
+    monster.target.set(...s.monster.p); monster.r = s.monster.r; monsterPlay(s.monster.anim);
+    if (!monster.seen) { monster.root.position.copy(monster.target); monster.root.rotation.y = monster.r; monster.seen = true; }
+  }
   const ids = new Set();
   for (const p of s.players) {
     if (p.id === myId) { me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); continue; }
@@ -505,6 +539,12 @@ function onFx(m) {
   if (!joined) return;
   if (m.kind === 'msg') feed(m.text);
   else if (m.kind === 'pickup') beep(880, 0.08, 'triangle');
+  else if (m.kind === 'stare') {
+    if (me && Math.hypot(me.pos.x - m.p[0], me.pos.z - m.p[2]) < 8) {
+      feed('Pencereden biri bakıyor... 👀');
+      beep(70, 1.6, 'sawtooth', 0, 0.06); beep(73, 1.6, 'sawtooth', 0.1, 0.05);
+    }
+  }
   else if (m.kind === 'deliver') { feed(m.text); addToPile(LCOL[Math.floor(Math.random() * 5)]); if (m.id === myId) { big(`+${m.value}`); jingle(); } }
   else if (m.kind === 'special') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
@@ -736,6 +776,7 @@ function tick() {
     av.root.rotation.z = av.stunT > 0 ? Math.sin(t * 20) * 0.08 : 0;
     av.update(dt, t);
   }
+  updateMonster(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
