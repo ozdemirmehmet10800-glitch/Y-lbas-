@@ -21,8 +21,14 @@ const SFX = {
   bus_go: ['bus_go'], bus_arrive: ['bus_arrive'], eat: ['eat1', 'eat2'], snow_pack: ['snow_pack1', 'snow_pack2'],
   // ⛄ kardan adam (snowman.js çağırır; konumlu: sfx('sm_add', { pos: [x, 0, z] }))
   sm_take: ['sm_take1', 'sm_take2'], sm_add: ['sm_add1', 'sm_add2'], sm_deco: ['sm_deco1', 'sm_deco2'], sm_done: ['sm_done'], sm_melt: ['sm_melt'],
+  // 🎪 etkinlikler (events.js): başlangıç / bitiş, düşen hediye, altın bulundu; duyurular (Eleven v4, Ahmet Görgöz)
+  ev_start: ['ev_start'], ev_end: ['ev_end'], gift_drop: ['gift_drop'], ev_gold: ['ev_gold'],
+  v_ev_rain: ['v_ev_rain'], v_ev_storm: ['v_ev_storm'], v_ev_party: ['v_ev_party'], v_ev_hunt: ['v_ev_hunt'],
+  // 🪑🥔 oyunlu etkinlikler (events-games.js): eleme düdüğü, patatesin tik takı ve patlaması
+  ev_whistle: ['ev_whistle'], ev_tick: ['ev_tick'], ev_boom: ['ev_boom'],
 };
-const LOOPS = { fire: 'fire_loop', fire2: 'fire_loop', wind: 'wind_loop', music: 'music', luna: 'luna_loop' }; // fire2: bahçedeki çardağın ateşi
+const LOOPS = { fire: 'fire_loop', fire2: 'fire_loop', wind: 'wind_loop', music: 'music', luna: 'luna_loop', storm: 'storm_loop', party: 'party_music' }; // fire2: bahçedeki çardağın ateşi
+const LOOP_END = { party: 26 }; // 🪩 parti müziği 120 BPM: 26. sn (13 ölçü) başa en iyi oturan nokta; son 2 sn sönüyor
 const MUSIC_VOL = 0.2;
 const url = f => `sounds/${f}.mp3`;
 
@@ -31,7 +37,7 @@ const pre = {};
 for (const files of Object.values(SFX)) for (const f of files) pre[f] = fetch(url(f)).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 
 const prefs = { snd: localStorage.getItem('snd') !== '0', mus: localStorage.getItem('mus') !== '0' };
-let ctx = null, master, sfxBus, musBus, fireGain, windGain, windLP, fire2Gain, lunaGain, lunaOn = false, fire2On = false, yardFire = null;
+let ctx = null, master, sfxBus, musBus, fireGain, windGain, windLP, fire2Gain, lunaGain, stormGain, partyGain, stormOn = false, partyOn = false, lunaOn = false, fire2On = false, yardFire = null;
 const bufs = {};           // ad -> [{ b, off, norm }]
 const last = {};           // aynı varyasyon üst üste çalmasın
 const listener = { x: 0, z: 0, on: false };
@@ -58,7 +64,7 @@ function gain(v, to) { const g = ctx.createGain(); g.gain.value = v; g.connect(t
 async function startLoop(name, out) {
   const b = await decode(await fetch(url(LOOPS[name])).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
   if (!b) return;
-  const p = prep(b), [s, e] = loopBounds(b);
+  const p = prep(b), [s, e0] = loopBounds(b), e = Math.min(e0, LOOP_END[name] ?? e0); // LOOP_END: sonu sönen parçada ritme denk gelen döngü sonu
   const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.loopStart = s; src.loopEnd = e;
   src.connect(gain(name === 'music' ? 1 : p.norm, out)); src.start(0, s);
 }
@@ -73,7 +79,7 @@ export function initAudio() {
   fireGain = gain(0, master);
   windLP = ctx.createBiquadFilter(); windLP.type = 'lowpass'; windLP.frequency.value = 8000; windLP.connect(master);
   windGain = gain(0, windLP);
-  fire2Gain = gain(0, master); lunaGain = gain(0, master); // döngüleri ilk gerektiğinde indirilir
+  fire2Gain = gain(0, master); lunaGain = gain(0, master); stormGain = gain(0, windLP); partyGain = gain(0, master); // döngüleri ilk gerektiğinde indirilir
   for (const files of Object.values(SFX)) for (const f of files) pre[f].then(decode).then(b => { if (b) (bufs[f] = prep(b)); });
   startLoop('fire', fireGain); startLoop('wind', windGain); startLoop('music', musBus);
   updateButtons();
@@ -141,12 +147,23 @@ export function updateAudio(dt, pos, zone, firePos) {
   const luna = zone === 'luna' ? 0.5 : 0;
   if (luna && !lunaOn) { lunaOn = true; startLoop('luna', lunaGain); }
   if (lunaOn) glide('luna', lunaGain.gain, luna, t, 0.8);
+  // 🎪 etkinlik döngüleri (events.js setEventAudio): 🌨️ tipi rüzgârı (evden boğuk), 🪩 parti müziği (salonda tam, bahçede kısık)
+  const storm = evAudio.storm * ({ yard: 0.75, house: 0.35, lobby: 0.2 }[zone] ?? 0);
+  if (storm && !stormOn) { stormOn = true; startLoop('storm', stormGain); }
+  if (stormOn) glide('storm', stormGain.gain, storm, t, 1.2);
+  // 🪑 sandalye kapmacada (game) müzik oyunun işaretidir: bahçede de duyulur, 🎵 kapalı olsa da 🔊 açıksa çalar, durunca hemen kesilir
+  const party = (evAudio.game ? prefs.mus || prefs.snd : prefs.mus) ? evAudio.party * ((evAudio.game ? { house: 0.6, yard: 0.5, lobby: 0.3 } : { house: 0.6, yard: 0.18 })[zone] ?? 0) : 0; // müzik kapalıysa parti müziği de çalmaz
+  if (party && !partyOn) { partyOn = true; startLoop('party', partyGain); }
+  if (partyOn) glide('party', partyGain.gain, party, t, evAudio.game && !party ? 0.04 : evAudio.game ? 0.15 : 0.6);
   glide('fire', fireGain.gain, fire, t, 0.4);
   glide('wind', windGain.gain, wind, t, 0.6);
   glide('lp', windLP.frequency, lp, t, 0.4);
   const ducked = performance.now() < duckUntil;
-  glide('mus', musBus.gain, prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : zone === 'luna' ? 0.35 : 1) : 0, t, ducked ? 0.08 : 0.8);
+  glide('mus', musBus.gain, prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : zone === 'luna' ? 0.35 : 1) * (party ? 0.15 : 1) : 0, t, ducked ? 0.08 : 0.8);
 }
+// 🎪 etkinlik sesleri: setEventAudio('storm' | 'party' | 'game', 0..1)  (game: parti müziği oyun işareti olarak çalar)
+const evAudio = { storm: 0, party: 0, game: 0 };
+export function setEventAudio(k, v) { if (k in evAudio) evAudio[k] = v; }
 // Bahçedeki ateşin yeri (B2'nin çardağı): { x, z } ya da null
 export function setYardFire(p) { yardFire = p ? { x: p.x ?? p[0], z: p.z ?? p[2] } : null; }
 // Hedef değişmediyse her karede yeni otomasyon olayı ekleme (telefonda ses iş parçacığını boşuna yorar)
