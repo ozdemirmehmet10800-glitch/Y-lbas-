@@ -69,14 +69,16 @@
   #btnSpecial { right: 26px; bottom: 34px; width: 86px; height: 86px; font-size: 16px; }
   #btnRun { right: 124px; bottom: 30px; background: #ffffff26; }
   #btnJump { right: 34px; bottom: 132px; background: linear-gradient(#3a86ff, #1f5fc4); }
+  #btnForm { display: none; right: 128px; bottom: 124px; width: 64px; height: 64px; font-size: 28px; background: linear-gradient(#8ecbff, #4a6fd1); }
+  body.canform #btnForm { display: block; }
   #btnRun.on { background: linear-gradient(#2a9d8f, #1b6e64); }
-  #joyHint { position: absolute; left: 24px; bottom: 160px; font-size: 13px; opacity: .7; }
+  #joyHint { position: absolute; left: 24px; bottom: 160px; font-size: 13px; opacity: .7; max-width: 140px; }
   @media (max-width: 700px), (max-height: 500px) {
     h1 { font-size: 28px; }
     .sub { font-size: 14px; margin-bottom: 10px; }
     .panel { padding: 14px; }
     .cards { gap: 10px; margin: 12px 0; }
-    .card { width: 22%; min-width: 140px; padding: 10px; }
+    .card { width: 30%; min-width: 150px; padding: 10px; }
     .card .ico { font-size: 34px; }
     .card b { font-size: 17px; }
     .card small { font-size: 12px; }
@@ -99,7 +101,7 @@
     <div class="cards" id="cards"></div>
     <button id="joinBtn">Eve Gir</button>
     <div class="err" id="err"></div>
-    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · fareyle kamerayı çevir</div>
+    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Serenay Ahri'ye dönüşür · fareyle kamerayı çevir</div>
   </div>
 </div>
 
@@ -115,13 +117,14 @@
     <button id="btnRun" class="tbtn">Koş</button>
     <button id="btnJump" class="tbtn">Zıpla</button>
     <button id="btnSpecial" class="tbtn">Özel</button>
+    <button id="btnForm" class="tbtn">🦊</button>
   </div>
   <div id="chat">
     <div id="chatLog"></div>
     <div id="chatRow"><input id="chatInput" maxlength="120" placeholder="Mesaj yaz..." autocomplete="off" enterkeyhint="send"><button id="chatSend">Gönder</button></div>
   </div>
   <button id="chatBtn" title="Sohbet (Enter)">💬</button>
-  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>
+  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> Ahri'ye dönüş (Serenay) · <kbd>Enter</kbd> sohbet · <kbd>Esc</kbd> fareyi bırak</div>
 </div>
 
 <script type="module" src="/game.js"></script>

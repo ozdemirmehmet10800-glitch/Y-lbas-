@@ -39,7 +39,8 @@ const SPAWNS = [
   [4, -5.5], [8.5, -5.5], [6, -1], [3.5, -1.5], [9, -2.5],
   [4, 2], [8.5, 1.5], [3.5, 5.8], [6, 5.8], [3.4, 3.2],
 ];
-const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Tilki' };
+const CHAR_NAMES = { 1: 'Enes', 2: 'Serenay', 3: 'Berkay', 4: 'Ahri' };
+const FORM_OF = { 2: 4 }; // Serenay -> Ahri
 const COLORS = [0xd62828, 0x2a9d8f, 0x3a86ff, 0x8338ec, 0xff006e, 0xf77f00];
 
 let players = new Map(); // id -> player
@@ -65,14 +66,14 @@ function broadcast(msg) {
 function snapshot() {
   return { t: 'snap', phase, hasChar3: hasChar3(),
     players: [...players.values()].filter(p => p.joined).map(p => ({ id: p.id, name: p.name, char: p.char,
-      p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false, score: p.score })),
+      p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false, score: p.score, form: p.form || 0 })),
     gifts: gifts.map(g => ({ id: g.id, p: g.p, color: g.color, gold: g.gold })),
     monster: { p: [+monster.x.toFixed(2), 0, +monster.z.toFixed(2)], r: +monster.r.toFixed(2), anim: monster.anim } };
 }
 
 
 wss.on('connection', ws => {
-  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0, lastSpecial: 0, lastChat: 0 };
+  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0, lastSpecial: 0, lastChat: 0, form: 0, lastForm: 0 };
   players.set(me.id, me);
   ws.send(JSON.stringify({ t: 'hello', id: me.id }));
 
@@ -80,11 +81,11 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join') {
       const c = Number(m.char);
-      if (![1, 2, 3, 4].includes(c)) return;
+      if (![1, 2, 3].includes(c)) return; // Ahri (4) seçilmez, Serenay dönüşür
       if ([...players.values()].some(p => p.joined && p.char === c && p !== me))
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
-      me.name = CHAR_NAMES[c]; me.char = c; me.joined = true;
-      const start = [[-3, 0, 1], [-3, 0, -1], [-1.5, 0, 0], [-1.5, 0, 1.8]][c - 1];
+      me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.joined = true;
+      const start = [[-3, 0, 1], [-3, 0, -1], [-1.5, 0, 0]][c - 1];
       me.p = start.slice();
       ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p }));
       while (gifts.length < MAX_GIFTS) spawnGift();
@@ -111,7 +112,14 @@ wss.on('connection', ws => {
       const text = String(m.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
       if (!text || now - me.lastChat < 700) return;
       me.lastChat = now;
-      broadcast({ t: 'chat', id: me.id, name: me.name, char: me.char, text });
+      broadcast({ t: 'chat', id: me.id, name: me.form ? CHAR_NAMES[me.form] : me.name, char: me.form || me.char, text });
+    } else if (m.t === 'transform') {
+      // Serenay istediği zaman Ahri'ye dönüşür / geri döner
+      const now = Date.now();
+      if (!FORM_OF[me.char] || now - me.lastForm < 800) return;
+      me.lastForm = now;
+      me.form = me.form ? 0 : FORM_OF[me.char];
+      broadcast({ t: 'fx', kind: 'transform', id: me.id, name: me.name, char: me.char, form: me.form });
     } else if (m.t === 'special') {
       const now = Date.now();
       if (now - me.lastSpecial < 4000) return;

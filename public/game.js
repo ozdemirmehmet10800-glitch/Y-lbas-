@@ -10,10 +10,12 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 // ------------------------------------------------------------------
 const CHARS = {
   1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme' },
-  2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı' },
+  2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı. T ile Ahri\'ye dönüşür 🦊' },
   3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
-  4: { name: 'Tilki', icon: '🦊', file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true, desc: 'Çevik tilki kız. Özel hareketi: Kuyruk Savurma' },
+  // Ahri lobide seçilmez: Serenay T tuşuyla Ahri'ye dönüşür
+  4: { name: 'Ahri', icon: '🦊', file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true },
 };
+const FORM_OF = { 2: 4 }; // hangi karakter neye dönüşebilir
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.2, GRAVITY = 15;
 
@@ -419,7 +421,7 @@ class Avatar {
   }
   setCarry(color, gold) {
     if (color === this.carryColor) return;
-    this.carryColor = color;
+    this.carryColor = color; this.carryGold = gold;
     if (this.carry) { this.root.remove(this.carry); this.carry = null; }
     if (color != null) { this.carry = giftMesh(color, gold); this.carry.position.y = 1.95; this.carry.scale.setScalar(0.9); this.root.add(this.carry); }
   }
@@ -435,7 +437,46 @@ class Avatar {
     if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); }
     this.label.visible = !this.isMe;
   }
-  dispose() { scene.remove(this.root); }
+  dispose() { scene.remove(this.root); clearTimeout(this.bubbleT); }
+}
+
+// Dönüşüm: oyuncunun avatarını başka bir karakter modeliyle değiştirir (yeni model yüklenince)
+function swapAvatar(h, char, isMe) {
+  if (h.pending == null ? h.avatar.char === char : h.pending === char) return;
+  if (h.avatar.char === char) { h.pending = null; return; }
+  h.pending = char;
+  const nu = new Avatar(char, CHARS[char].name, isMe);
+  nu.root.visible = false;
+  nu.ready.then(() => {
+    if (h.pending !== char) { nu.dispose(); return; }
+    const old = h.avatar;
+    nu.root.position.copy(old.root.position); nu.root.rotation.copy(old.root.rotation);
+    nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT;
+    nu.play(old.animName === 'special' ? 'idle' : old.animName, true);
+    nu.root.visible = true; old.dispose(); h.avatar = nu; h.pending = null;
+    poof(nu.root.position);
+  });
+}
+const poofs = [];
+function poof(pos) {
+  const n = 46, arr = new Float32Array(n * 3), vel = [];
+  for (let i = 0; i < n; i++) {
+    arr.set([pos.x, pos.y + 1, pos.z], i * 3);
+    const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = Math.sqrt(1 - u * u);
+    vel.push(new THREE.Vector3(Math.cos(a) * s, u, Math.sin(a) * s).multiplyScalar(1.4 + Math.random() * 1.6));
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xbfe3ff, size: 0.12, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pts.frustumCulled = false; scene.add(pts); poofs.push({ pts, vel, t: 0 });
+}
+function updatePoofs(dt) {
+  for (let i = poofs.length - 1; i >= 0; i--) {
+    const p = poofs[i]; p.t += dt;
+    const a = p.pts.geometry.attributes.position;
+    p.vel.forEach((v, j) => { a.array[j * 3] += v.x * dt; a.array[j * 3 + 1] += v.y * dt; a.array[j * 3 + 2] += v.z * dt; v.multiplyScalar(1 - Math.min(1, dt * 2.5)); });
+    a.needsUpdate = true; p.pts.material.opacity = Math.max(0, 1 - p.t / 0.9);
+    if (p.t > 0.9) { scene.remove(p.pts); p.pts.geometry.dispose(); p.pts.material.dispose(); poofs.splice(i, 1); }
+  }
 }
 
 // ---------------------------- Canavar (Uzun Adam) ----------------------------
@@ -516,7 +557,7 @@ function renderCards() {
   const key = selChar + '|' + lastSnap?.hasChar3 + '|' + (lastSnap?.players || []).map(p => p.id + ':' + p.char + ':' + p.name).join(',');
   if (key === cardsKey) return; cardsKey = key;
   const taken = new Set((lastSnap?.players || []).filter(p => p.id !== myId).map(p => p.char));
-  $('cards').innerHTML = [1, 2, 3, 4].map(c => {
+  $('cards').innerHTML = [1, 2, 3].map(c => {
     const ch = CHARS[c];
     const t = taken.has(c), owner = (lastSnap?.players || []).find(p => p.char === c && p.id !== myId);
     const desc = ch.desc;
@@ -540,6 +581,8 @@ function startLocal(char, p) {
   me = { avatar: new Avatar(char, CHARS[char].name, true), pos: new THREE.Vector3(...p), r: Math.PI, vel: new THREE.Vector3(), vy: 0 };
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
+  setTimeout(() => loadChar(4), 2500); // Ahri modelini önceden yükle (dönüşüm anında olsun)
+  if (FORM_OF[char]) { document.body.classList.add('canform'); setTimeout(() => feed(`🦊 T tuşuyla ${CHARS[FORM_OF[char]].name}'ye dönüşebilirsin!`), 1500); }
   lockPointer();
 }
 
@@ -553,10 +596,12 @@ function onSnap(s) {
   }
   const ids = new Set();
   for (const p of s.players) {
-    if (p.id === myId) { me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); continue; }
+    const look = p.form || p.char;
+    if (p.id === myId) { me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true); continue; }
     ids.add(p.id);
     let r = remotes.get(p.id);
-    if (!r) { r = { avatar: new Avatar(p.char, p.name, false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
+    if (!r) { r = { avatar: new Avatar(look, CHARS[look].name, false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
+    swapAvatar(r, look, false);
     r.target.set(...p.p); r.r = p.r;
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
@@ -565,7 +610,7 @@ function onSnap(s) {
   // HUD
   $('timer').textContent = '🎄 Yılbaşı Hediye Avı';
   $('scores').innerHTML = '<div style="opacity:.7"><span>Oyuncu</span><span>🎁</span></div>' + [...s.players].sort((a, b) => b.score - a.score)
-    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.char].icon} ${esc(p.name)}</span><span>${p.score}</span></div>`).join('');
+    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.form || p.char].icon} ${esc(p.form ? CHARS[p.form].name : p.name)}</span><span>${p.score}</span></div>`).join('');
   $('status').innerHTML = me.carrying ? '🎁 Hediyeyi <b>yılbaşı ağacının</b> altına götür! (salonun köşesi)' : 'Evde dolaşıp bir hediye bul ve üstüne yürü!';
 }
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -588,6 +633,9 @@ function onFx(m) {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) { av.specialT = Math.min(av.specialDur || 1.2, 2.5); av.play('special', true); }
     beep(220, 0.2, 'sawtooth');
+  } else if (m.kind === 'transform') {
+    feed(m.form ? `${m.name} ${CHARS[m.form].name}'ye dönüştü! 🦊` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
+    beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1);
   } else if (m.kind === 'stun') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) av.stunT = 1.2;
@@ -654,6 +702,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Enter' && joined) { e.preventDefault(); openChat(); return; }
   keys[e.code] = true;
   if (e.code === 'KeyF') special();
+  if (e.code === 'KeyT') transform();
   if (e.code === 'Space') { e.preventDefault(); jump(); }
 });
 addEventListener('keyup', e => keys[e.code] = false);
@@ -688,6 +737,8 @@ let runOn = false, look = { id: null, x: 0, y: 0 };
 const joyBase = $('joy'), joyKnob = $('joyKnob');
 function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' }); }
 $('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
+function transform() { if (joined && FORM_OF[myChar] && me.avatar.specialT <= 0) send({ t: 'transform' }); }
+$('btnForm').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); transform(); }, { passive: false });
 function jump() { if (joined && me.pos.y <= 0.001 && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; beep(520, 0.08, 'sine'); } }
 $('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); jump(); }, { passive: false });
 $('btnRun').addEventListener('touchstart', e => { e.preventDefault(); runOn = !runOn; $('btnRun').classList.toggle('on', runOn); }, { passive: false });
@@ -815,6 +866,7 @@ function tick() {
     av.update(dt, t);
   }
   updateMonster(dt);
+  updatePoofs(dt);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
