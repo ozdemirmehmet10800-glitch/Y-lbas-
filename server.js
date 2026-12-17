@@ -111,10 +111,10 @@ function secretCheck(now) {
   if (gifts.some(g => g.secret) || [...players.values()].some(p => p.carry?.secret)) return;
   gifts.push({ id: nextGift++, p: [SECRET_SPOT[0], 0, SECRET_SPOT[1]], color: 0x9b5de5, gold: true, value: 5, secret: true });
 }
-function dropGift(o) {
+function dropGift(o, lockMs = 0) { // lockMs: düşüren bu süre boyunca geri alamaz (sersemlik / kartopu), başkaları alabilir
   if (!o.carry) return;
   const g = o.carry; o.carry = null;
-  gifts.push({ ...g, p: [o.p[0] + (Math.random() - .5), 0, o.p[2] + (Math.random() - .5)] });
+  gifts.push({ ...g, p: [o.p[0] + (Math.random() - .5), 0, o.p[2] + (Math.random() - .5)], lock: lockMs ? { id: o.id, until: Date.now() + lockMs } : null });
 }
 
 function broadcast(msg) {
@@ -137,7 +137,7 @@ function snapshot() {
 // ---------------- Saklambaç ----------------
 function startHs(by) {
   if (hs) return;
-  const js = joinedPlayers();
+  const js = joinedPlayers().filter(p => !p.away); // 🔌 bağlantısı kopan oyuna alınmaz
   if (js.length < 2) { by.ws.send(JSON.stringify({ t: 'fx', kind: 'msg', text: 'Saklambaç için en az 2 oyuncu lazım.' })); return; }
   const seeker = js.find(p => p.id === nextSeeker) || js[Math.floor(Math.random() * js.length)];
   hs = { seeker: seeker.id, phase: 'count', countEnd: Date.now() + HS_COUNT, found: [] };
@@ -183,7 +183,7 @@ function hsStep(now) {
     if (now >= hs.countEnd) { hs.phase = 'seek'; broadcast({ t: 'fx', kind: 'hs', seek: true, text: `👀 ${displayName(seeker)} aramaya başladı!` }); } // seek: istemcide "sobe!" sesi
     return;
   }
-  const hiders = joinedPlayers().filter(p => p !== seeker);
+  const hiders = joinedPlayers().filter(p => p !== seeker && !p.away); // 🔌 bağlantısı kopan turu kilitlemez
   if (!hiders.length) return endHs('Saklanacak kimse kalmadı, saklambaç bitti.');
   for (const h of hiders) {
     if (hs.found.includes(h.id)) continue;
@@ -198,15 +198,133 @@ function hsStep(now) {
   }
 }
 
+// ---------------- 🔌 Yeniden bağlanma (istemci: public/net.js) ----------------
+// Bağlantısı kopan oyuncunun yeri GRACE kadar tutulur (karakterini başkası alamaz); jetonuyla gelen yeni bağlantı aynı oyuncuya geçer.
+// Tamamen ayrılanın puanı PARK_MS boyunca saklanır. Sunucu yeniden başladıysa (Render'da yeni sürüm) bellek boştur: istemci son bildiği
+// durumu getirir, sunucu ilk RESTORE_WINDOW içinde makul sınırlarla kabul eder (puan 0..MAX_SCORE tamsayı, yer dünya içinde, kılık karaktere uygun).
+// Puan için tanık kontrolü: her istemci son gördüğü skor tablosunu da getirir; başkalarının tablosunda daha düşük görünen puan o değere iner.
+const crypto = require('crypto');
+const GRACE = 60000, PARK_MS = 30 * 60000, RESTORE_WINDOW = 5 * 60000, MAX_SCORE = 2000;
+const CD_SHOW = 11000; // 🎉 geri sayım bittikten sonraki gösteri süresi (countdown dalındaki cdUntil = now + 10000 + 11000)
+const BOOT = Date.now(), BOOT_ID = crypto.randomBytes(3).toString('hex'); // jetonun başı: hangi sunucu açılışında verildiği
+const VER = (() => { // istemci dosyalarının özeti; değişince açık sekmelere "yeni sürüm var" denir
+  const h = crypto.createHash('sha1');
+  try { for (const f of fs.readdirSync(PUB).filter(f => /\.(js|html|css)$/.test(f)).sort()) h.update(f).update(fs.readFileSync(path.join(PUB, f))); } catch {}
+  return h.digest('hex').slice(0, 10);
+})();
+const parked = new Map(); // jeton -> ayrılan oyuncunun son durumu
+const witness = {};       // karakter -> başka istemcilerin skor tablosunda görülen en yüksek puan (yeniden başlatmadan sonra)
+let featRestored = false;
+const newToken = () => BOOT_ID + crypto.randomBytes(9).toString('hex');
+const okForm = (c, f) => f === 0 || f === FORM_OF[c] || (c === LOOK_CHAR && [1, 2, 3, 4, 5].includes(f));
+const okPos = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) && Math.abs(p[0]) < 200 && Math.abs(p[2]) < 200 && p[1] > -10 && p[1] < 40;
+const okScore = s => Number.isInteger(s) && s >= 0 && s <= MAX_SCORE;
+function okPose(q) { // 'pose' dalındaki doğrulamanın aynısı
+  const k = q && ['sit', 'lie', 'floor'].includes(q.k) ? q.k : null, h = Number(q?.h);
+  return k ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 3) : 0 } : null;
+}
+function catchUp(ws) { // 🎉 geri sayım sürerken giren / geri dönen de kalan süreyi görsün
+  const left = cdUntil - CD_SHOW - Date.now();
+  if (left > 300) ws.send(JSON.stringify({ t: 'fx', kind: 'countdown', ms: left, text: '🎉 Yılbaşı geri sayımı sürüyor!' }));
+}
+function noteWitness(from, board) { // from: tabloyu getiren karakter (kendi puanına tanık olamaz)
+  if (!board || typeof board !== 'object') return;
+  for (const [k, v] of Object.entries(board)) {
+    const c = Number(k);
+    if (c === from || !CHAR_NAMES[c] || !okScore(v)) continue;
+    witness[c] = Math.max(witness[c] ?? 0, v);
+  }
+  for (const p of joinedPlayers()) { // geri getirilen puan tanıklardan yüksekse indir (sonradan kazandığı korunur)
+    const w = witness[p.char];
+    if (p.claimed != null && w != null && p.claimed > w) { p.score = Math.max(0, p.score - (p.claimed - w)); p.claimed = w; }
+  }
+}
+function goAway(p) { // bağlantı koptu: yeri GRACE kadar tutulur
+  p.away = Date.now(); p.anim = 'idle'; p.pose = null; // 🪑 oturduğu yer boşalır (geri dönünce istemci pozunu yeniden bildirir)
+  if (hs && hs.seeker === p.id) endHs('🙈 Ebenin bağlantısı koptu, saklambaç bitti.');
+  else if (hs && p.hidden >= 0) p.hidden = -1; // saklanırken kopan turu kilitlemesin (hsStep kopanları saymaz)
+  p.leaveT = setTimeout(() => dropPlayer(p), GRACE);
+}
+function dropPlayer(p) { // oyuncu gerçekten ayrıldı
+  clearTimeout(p.leaveT);
+  if (players.get(p.id) !== p) return;
+  if (p.carry) gifts.push({ ...p.carry, p: p.p.slice() });
+  players.delete(p.id);
+  if (p.joined) {
+    broadcast({ t: 'fx', kind: 'msg', text: `${p.name} ayrıldı.` });
+    const now = Date.now();
+    for (const [k, v] of parked) if (now - v.at > PARK_MS) parked.delete(k);
+    if (p.token) parked.set(p.token, { char: p.char, score: p.score, form: p.form, p: p.p.slice(), at: now });
+  }
+  if (!joinedPlayers().length) { gifts = []; balls = []; hs = null; }
+}
+function leaveGame(p) { // 🚪 "Lobiye dön": karakteri hemen bırak, puanı saklama
+  if (!p.joined) return;
+  p.token = null; dropPlayer(p); p.joined = false;
+}
+function resume(tmp, ws, m) { // yeniden bağlanan istemci; dönen oyuncu bu bağlantının `me`si olur
+  const c = Number(m.char), tok = /^[0-9a-f]{6,40}$/.test(m.token) ? m.token : '';
+  const fail = (msg, busy) => (ws.send(JSON.stringify({ t: 'resume_fail', msg, busy: !!busy })), tmp);
+  if (tmp.joined || !tok || ![1, 2, 3, ...TEST_CHARS].includes(c)) return fail('Oyuna geri dönülemedi.');
+  const js = joinedPlayers();
+  let me = js.find(p => p.token === tok), restored = false;
+  if (me && me.char !== c) return fail('Oyuna geri dönülemedi.'); // jeton başka karakterin
+  if (me) { // kısa kopma: aynı sunucu, yeri tutuluyordu
+    if (!me.away && m.reload) return fail('Bu karakter başka bir sekmede açık.', true);
+    clearTimeout(me.leaveT); me.away = 0;
+    if (me.ws !== ws && me.ws.readyState <= 1) { try { me.ws.send(JSON.stringify({ t: 'kicked' })); me.ws.close(); } catch {} }
+    me.ws = ws; players.delete(tmp.id); restored = true;
+  } else {
+    if (js.some(p => p.char === c)) return fail('Karakterin bu arada başka bir oyuncuya geçti.');
+    me = tmp;
+    me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.hidden = -1; me.joined = true; me.token = tok;
+    me.p = START_POS[c].slice();
+    const park = parked.get(tok);
+    if (park && park.char === c) { // aynı sunucudan ayrılmıştı: sunucunun kendi kaydı
+      parked.delete(tok); me.score = park.score; me.form = park.form; me.p = park.p; restored = true;
+    } else if (!tok.startsWith(BOOT_ID) && Date.now() - BOOT < RESTORE_WINDOW) { // sunucu yeniden başladı: istemcinin getirdiği durum
+      const s = Number(m.score), f = Number(m.form);
+      if (okScore(s) && s > 0) { me.score = me.claimed = s; restored = true; }
+      if (okPos(m.p)) { me.p = m.p.map(Number); restored = true; }
+      if (restored && okForm(c, f)) me.form = f;
+      if (restored && Object.prototype.hasOwnProperty.call(COFFEES, m.cup) && Number.isInteger(m.sips) && m.sips >= 0 && m.sips < SIPS) { me.cup = m.cup; me.sips = m.sips; } // ☕ elindeki kahve
+      noteWitness(c, m.board);
+      if (restored && !featRestored && ADMINS.includes(c) && m.feat && typeof m.feat === 'object') { // adminin açtığı özellikler (yalnızca bir adminden, bir kez)
+        featRestored = true;
+        broadcast({ t: 'fx', kind: 'msg', text: '🔌 Sunucu yeniden başladı, oyun kaldığı yerden sürüyor.' });
+        for (const k of Object.keys(feat)) if (m.feat[k] === true) setFeature(k, true, { name: 'Sunucu', form: 0 });
+      }
+    }
+    topUpGifts();
+    if (!restored) broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
+  }
+  if (restored && me.hidden < 0) me.pose = okPose(m.pose); // 🪑 oturuyorduysa oturmaya devam (istemcideki poz ile aynı)
+  ws.send(JSON.stringify({ t: 'resumed', id: me.id, char: me.char, p: me.p, token: me.token, spots: HIDE_SPOTS, restored }));
+  catchUp(ws);
+  return me;
+}
+function heldFor(ws, m) { // lobideki sekme: bu tarayıcının jetonlarıyla tutulan (bağlantısı kopmuş) oyuncular lobide boş görünsün
+  const toks = Array.isArray(m.tokens) ? m.tokens.slice(0, 10) : [];
+  ws.send(JSON.stringify({ t: 'held', ids: joinedPlayers().filter(p => p.away && toks.includes(p.token)).map(p => p.id) }));
+}
+setInterval(() => { // yarı açık kalmış bağlantıları bul (ping'e yanıt vermeyen kapatılır, yeri GRACE kadar tutulur)
+  for (const c of wss.clients) { if (c.alive === false) { c.terminate(); continue; } c.alive = false; c.ping(); }
+}, 15000);
+
 wss.on('connection', ws => {
-  const me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0,
+  let me = { id: nextId++, ws, joined: false, name: '', char: 0, p: [-4, 0, 0], r: 0, anim: 'idle', carry: null, score: 0,
     lastSpecial: 0, lastChat: 0, form: 0, lastForm: 0, hidden: -1, lastSnow: 0, lastHs: 0 };
   players.set(me.id, me);
-  ws.send(JSON.stringify({ t: 'hello', id: me.id, spots: HIDE_SPOTS }));
+  ws.alive = true; ws.on('pong', () => (ws.alive = true));
+  ws.send(JSON.stringify({ t: 'hello', id: me.id, spots: HIDE_SPOTS, ver: VER }));
 
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     const now = Date.now();
+    if (me.ws !== ws) return; // bu oyuncu yeni bir bağlantıya geçti
+    if (m.t === 'resume') { me = resume(me, ws, m); return; } // 🔌
+    if (m.t === 'held') return heldFor(ws, m);
+    if (m.t === 'leave') return leaveGame(me); // 🚪 Lobiye dön
     if (m.t === 'join') {
       const c = Number(m.char);
       if (![1, 2, 3, ...TEST_CHARS].includes(c)) return; // Ahri (4) ve Lee Sin (5) seçilmez, dönüşümle gelir
@@ -214,7 +332,7 @@ wss.on('connection', ws => {
         return ws.send(JSON.stringify({ t: 'error', msg: 'Bu karakteri başka bir oyuncu seçti!' }));
       me.name = CHAR_NAMES[c]; me.char = c; me.form = 0; me.hidden = -1; me.joined = true;
       me.p = START_POS[c].slice();
-      ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p }));
+      ws.send(JSON.stringify({ t: 'joined', char: c, p: me.p, token: (me.token = newToken()) })); catchUp(ws); // 🔌 jeton: yeniden bağlanınca aynı oyuncuya dönmek için; 🎉 süren geri sayım
       topUpGifts();
       broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
     } else if (!me.joined) return;
@@ -225,6 +343,7 @@ wss.on('connection', ws => {
       me.r = Number(m.r) || 0; me.anim = String(m.anim || 'idle').slice(0, 10);
     } else if (m.t === 'pickup' && !me.carry && !hs) {
       const i = gifts.findIndex(g => g.id === m.id);
+      if (i >= 0 && gifts[i].lock && gifts[i].lock.id === me.id && now < gifts[i].lock.until) return; // sersemleyen düşürdüğünü hemen geri alamaz
       if (i >= 0 && Math.hypot(gifts[i].p[0] - me.p[0], gifts[i].p[2] - me.p[2]) < 2) {
         me.carry = gifts[i]; gifts.splice(i, 1);
         if (me.carry.secret) { secretAt = now + 45000; broadcast({ t: 'fx', kind: 'msg', text: `💎 ${displayName(me)} gizli hediyeyi buldu!` }); }
@@ -283,7 +402,7 @@ wss.on('connection', ws => {
       for (const o of players.values()) {
         if (o === me || !o.joined || o.hidden >= 0) continue;
         if (dist2(o.p, me.p) < 2.3) {
-          dropGift(o);
+          dropGift(o, 2500); // istemcide sersemlik 1,2 sn + ~1,3 sn
           broadcast({ t: 'fx', kind: 'stun', id: o.id, by: me.id });
         }
       }
@@ -324,10 +443,9 @@ wss.on('connection', ws => {
     }
   });
   ws.on('close', () => {
-    if (me.carry) gifts.push({ ...me.carry, p: me.p.slice() });
-    players.delete(me.id);
-    if (me.joined) broadcast({ t: 'fx', kind: 'msg', text: `${me.name} ayrıldı.` });
-    if (!joinedPlayers().length) { gifts = []; balls = []; hs = null; }
+    if (me.ws !== ws) return; // oyuncu yeni bir bağlantıya geçti
+    if (!me.joined) return dropPlayer(me);
+    goAway(me); // 🔌 yeri GRACE kadar tutulur; jetonuyla geri gelmezse ayrılır
   });
 });
 
@@ -343,7 +461,7 @@ function ballsStep(dt) {
       if (!o.joined || o.id === b.owner || o.hidden >= 0) continue;
       const dy = b.p[1] - (o.p[1] || 0);
       if (Math.abs(b.p[0] - o.p[0]) < 0.5 && Math.abs(b.p[2] - o.p[2]) < 0.5 && dy > 0.1 && dy < 1.95) {
-        dropGift(o);
+        dropGift(o, 3200); // istemcide kartopu yavaşlığı 2 sn + ~1,2 sn
         balls.splice(i, 1);
         broadcast({ t: 'fx', kind: 'snowhit', id: o.id, by: b.owner, bid: b.id, p: b.p.map(v => +v.toFixed(2)) });
         break;

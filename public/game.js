@@ -6,6 +6,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
 import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseInput, poseHold, poseAction, remoteEmote } from './anim.js'; // 🪑 oturma, uzanma, el sallama
 import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
+import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 
@@ -919,7 +920,7 @@ function makeLabel(text, isMe) {
 
 // ---------------------------- Ağ ----------------------------
 const $ = id => document.getElementById(id);
-const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+const ws = new ReconnectingSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`); // WebSocket ile aynı arayüz
 let myId = null, joined = false, myChar = 0, selChar = 0, lastSnap = null;
 const remotes = new Map(); // id -> {avatar, target, r}
 let me = null; // { avatar, pos, r }

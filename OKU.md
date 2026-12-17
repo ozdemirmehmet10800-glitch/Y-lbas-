@@ -30,6 +30,20 @@ Claude'un eklediği test karakterleri. Lobide alttaki küçük satırda durur. *
 ## Telefonda oynama
 Linki telefondan aç. Sol tarafa dokunup sürükle: yürü. Sağ tarafı kaydır: kamera. "Koş" düğmesi koşmayı açar/kapatır, "Özel" düğmesi özel hareketi yapar. Yan çevirmek (yatay) daha rahat.
 
+## 🔌 Bağlantı koparsa
+Sayfayı yenilemene gerek yok: oyun kendiliğinden yeniden bağlanır, üstte "Yeniden bağlanılıyor…" yazar. Aynı karakterle, aynı yerde, aynı puanla devam edersin.
+- **Kısa kopma:** sunucu yerini 60 sn tutar, bu sürede karakterini kimse alamaz.
+- **Sayfayı yenilersen:** lobiye düşmeden kaldığın yerden devam edersin.
+- **Sekmeyi kapatıp açarsan:** lobide aynı karakteri seç, puanın geri gelir (30 dk içinde).
+- **Sunucu yeniden başlarsa** (her yeni sürümde olur): puanlar, kılıklar, oturma hâli ve elindeki kahve geri gelir; adminin açtığı özellikler, admin geri bağlanınca geri gelir. Saklambaç turu ve elde taşınan hediye geri gelmez.
+- **Saklambaçta kopan:** saklanan turu bekletmez; ebe koparsa tur biter.
+- **Karakter değiştirmek için** ses düğmelerinin yanındaki 🚪 düğmesine bas: karakterini bırakır, lobiye dönersin (puanın sıfırlanır).
+- **Yeni sürüm çıkınca** üstte "Oyunun yeni sürümü var" yazar. Oyun bölünmez; uygun bir anda yazıya tıklayıp yenile.
+
+Not: bu koruma eklendikten sonraki ilk güncellemede açık sekmelerde eski kod olduğu için herkes bir kez daha düşer; korumanın etkisi ondan sonraki güncellemeden itibaren başlar.
+
+Kod `public/net.js` ve `server.js` içindeki "Yeniden bağlanma" bölümünde.
+
 ## ☕ Kafe
 Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (telefonda "Gir") ile kafeye geçersin. İçeride tezgâh, masalar ve bir kanepe köşesi var. Tezgâhta üç kahve var: **Türk kahvesi**, **Latte** ve **Americano**. Önüne gidip **E** ("Al") ile kahveni alırsın. Sonra her yerde **E** ("İç") ile bir yudum içersin; 3 yudumda kahve biter. Herkes senin içtiğini görür. Kapıdaki "🚪 EVE DÖN" ile salona dönersin.
 
