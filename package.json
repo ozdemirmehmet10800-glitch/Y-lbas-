@@ -1,0 +1,21 @@
+{
+  "name": "yilbasi",
+  "version": "1.0.0",
+  "description": "Yılbaşı Hediye Avı - çok oyunculu 3D oyun",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.3"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}

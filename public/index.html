@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yılbaşı Hediye Avı</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1530; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+  canvas { display: block; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at top, rgba(30,60,120,.85), rgba(5,10,25,.95)); z-index: 10; }
+  .hidden { display: none !important; }
+  .panel { text-align: center; max-width: 880px; padding: 24px; }
+  h1 { font-size: 46px; margin: 0 0 6px; text-shadow: 0 0 18px #ff4d4d; letter-spacing: 1px; }
+  .sub { opacity: .8; margin-bottom: 22px; }
+  input { font-size: 18px; padding: 10px 14px; border-radius: 10px; border: 2px solid #fff3; background: #fff1; color: #fff; width: 260px; text-align: center; outline: none; }
+  input:focus { border-color: #ffd166; }
+  .cards { display: flex; gap: 16px; justify-content: center; margin: 22px 0; flex-wrap: wrap; }
+  .card { width: 230px; padding: 16px; border-radius: 16px; background: #ffffff12; border: 3px solid transparent; cursor: pointer; transition: transform .15s, border-color .15s; }
+  .card:hover { transform: translateY(-4px); }
+  .card.sel { border-color: #ffd166; background: #ffd16622; }
+  .card.taken { opacity: .35; cursor: not-allowed; }
+  .card .ico { font-size: 54px; }
+  .card b { display: block; font-size: 20px; margin: 6px 0 4px; }
+  .card small { opacity: .75; line-height: 1.35; display: block; }
+  button { font-size: 20px; padding: 12px 34px; border-radius: 12px; border: 0; background: linear-gradient(#e63946, #b5172a); color: #fff; font-weight: 700; cursor: pointer; box-shadow: 0 4px 0 #6d0d18; }
+  button:active { transform: translateY(2px); box-shadow: 0 2px 0 #6d0d18; }
+  button:disabled { opacity: .5; cursor: default; }
+  .err { color: #ff8a8a; min-height: 22px; margin-top: 10px; }
+  .keys { margin-top: 18px; opacity: .7; font-size: 14px; }
+  kbd { background: #fff2; border-radius: 5px; padding: 1px 7px; border: 1px solid #fff4; }
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #timer { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 800; background: #0008; padding: 6px 22px; border-radius: 14px; }
+  #scores { position: absolute; top: 14px; right: 14px; background: #0008; border-radius: 12px; padding: 10px 14px; min-width: 190px; }
+  #scores div { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; }
+  #scores .me { color: #ffd166; font-weight: 700; }
+  #status { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); background: #0009; padding: 8px 18px; border-radius: 12px; font-size: 17px; text-align: center; }
+  #feed { position: absolute; top: 80px; left: 14px; display: flex; flex-direction: column; gap: 6px; }
+  #feed div { background: #0008; padding: 5px 12px; border-radius: 8px; animation: fade 4s forwards; }
+  @keyframes fade { 0%,75% { opacity: 1 } 100% { opacity: 0 } }
+  #startBtn { position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); pointer-events: auto; }
+  #help { position: absolute; bottom: 14px; left: 14px; font-size: 13px; opacity: .75; background: #0007; padding: 8px 12px; border-radius: 10px; line-height: 1.6; }
+  #endList { font-size: 24px; margin: 20px 0; line-height: 1.7; }
+  #big { position: absolute; top: 40%; left: 50%; transform: translate(-50%,-50%); font-size: 60px; font-weight: 900; text-shadow: 0 0 20px #000; opacity: 0; transition: opacity .3s; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="lobby" class="overlay">
+  <div class="panel">
+    <h1>🎄 Yılbaşı Hediye Avı 🎁</h1>
+    <div class="sub">Evin her yerine dağılmış hediyeleri bul, ağacın altına götür! En çok hediyeyi taşıyan kazanır.</div>
+    <input id="name" maxlength="14" placeholder="Adını yaz">
+    <div class="cards" id="cards"></div>
+    <button id="joinBtn">Eve Gir</button>
+    <div class="err" id="err"></div>
+    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · fareyle kamerayı çevir</div>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="timer"></div>
+  <div id="scores"></div>
+  <div id="feed"></div>
+  <div id="big"></div>
+  <div id="status"></div>
+  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>F</kbd> özel hareket · <kbd>Esc</kbd> fareyi bırak</div>
+</div>
+
+<script type="module" src="/game.js"></script>
+</body>
+</html>
