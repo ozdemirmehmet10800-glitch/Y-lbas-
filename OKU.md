@@ -148,3 +148,12 @@ Admin panelinde (Berkay, Aga1) iki düğme var:
 - 🎉 **Yılbaşı geri sayımı (10 sn):** herkesin ekranında aynı anda 10'dan geriye sayar. Her sayıyı bir ses yüksek sesle söyler ("On! Dokuz! … Bir!"). Sıfırda "MUTLU YILLAR!" diye bağırır, kalabalık sevinç çığlığı atar, yazı çıkar ve büyük bir fişek gösterisi başlar. Havai fişek kapalıyken de çalışır. Gösteri bitene kadar (yaklaşık 21 sn) yeni geri sayım başlatılamaz.
 
 Kod `public/fireworks.js` dosyasında. Telefonu yormamak için aynı anda görünen kıvılcım sayısı ⚙️ kalite seviyesine bağlı: Düşük'te en çok 400, Orta'da 800, Yüksek'te 1600. Kalite bilgisi yoksa telefonda 700, bilgisayarda 1600.
+
+## 🎡 Lunapark ve otobüs
+Bahçe açıkken bahçedeki otobüs durağına gidip **E** (telefonda "Bin") ile otobüse binilir. Ekran kararır, otobüs sesi duyulur ve lunaparkta inilir. Lunaparktaki otobüsün kapısında yine **E** ile eve dönülür. Bahçe o sırada kapalıysa evin içine inilir. Beklerken Uzun Adam yakalarsa yolculuk iptal olur.
+- **Dönme dolap:** kabin en alttan geçerken biniş platformunda **E** ("Bin") ile kabine oturulur, kabinle birlikte dönülür, **E** ("İn") ile platforma inilir. Bir tur 48 saniye.
+- **Stantlar:** 🍪 Tatlılar (kurabiye, elma şekeri, pamuk şeker) ve 🥤 İçecekler (sıcak çikolata, salep, limonata). Tezgâhın önünde **E** ile alınır, kafedeki gibi yenir ya da içilir.
+- Atlıkarınca, ışıklı giriş kemeri, ışıklı çam ağaçları ve yol lambaları var. Kendi müziği ve kalabalık sesi çalar; oyunun müziği orada kısılır.
+- Uzun Adam lunaparka gelmez, kartopu ve hediyeler bahçeye özel kalır. Saklambaç ve kafe kuralları lunaparkta da aynıdır.
+
+Kod `public/lunapark.js` dosyasında. Bütün lunapark yaklaşık 13 çizim çağrısıdır (otobüs dahil): sabit parçalar tek parça, kabinler, atlar ve ampuller tekrarlanan tek nesne (InstancedMesh). Işık kaynağı yoktur, ampuller kendiliğinden parlar. Kamera lunaparkta değilken hiç çizilmez ve güncellenmez. Düşük kalitede ampullerin bir kısmı kapanır, atlar inip çıkmaz. Sunucuda bölge `x > 60`.

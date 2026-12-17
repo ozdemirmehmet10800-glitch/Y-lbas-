@@ -43,13 +43,16 @@ const wss = new WebSocketServer({ server });
 const inHouse = p => p[0] > -10.2 && p[0] < 10.2 && p[2] > -7.2 && p[2] < 7.2;
 const inBasement = p => p[2] > 38;
 const inCafe = p => p[2] < -60; // ☕ kafe: uzakta kurulu, salondaki kafe kapısından ışınlanılır
-const inYard = p => !inHouse(p) && !inBasement(p) && !inCafe(p);
+const LUNA_EDGE = 60; // 🎡 lunapark.js LUNA.edge ile aynı (alan x 100..140, z -20..20; tezgâhlar SHOP_ZONES.luna)
+const inLuna = p => p[0] > LUNA_EDGE; // bahçedeki duraktan otobüsle gidilir
+const inYard = p => !inHouse(p) && !inBasement(p) && !inCafe(p) && !inLuna(p);
 const COUNTER_Z = -77.6;          // kafe tezgâhının önü
 const COFFEES = { tk: '☕ Türk kahvesi', latte: '☕ Latte', amer: '☕ Americano', salep: '🥛 Salep', cikolata: '🍫 Sıcak çikolata', limonata: '🍋 Limonata', // 🍰 bütün ürünler (public/food.js ITEMS)
   baklava: '🍯 Baklava', lokum: '🍬 Lokum', kurabiye: '🍪 Zencefilli kurabiye', pasta: '🍰 Yılbaşı pastası', pamuk: '🍭 Pamuk şeker', elma: '🍎 Elma şekeri' };
 const SHOP_ZONES = { // 🍰 ürün alınabilen yerler: her bölge tek satır (çardak standı, lunapark stantları buraya eklenir)
   cafe: p => inCafe(p) && (Math.abs(p[2] - COUNTER_Z) < 1.6 || p[0] > 3.5),
   gazebo: p => feat.yard && p[0] > -24.7 && p[0] < -22.5 && Math.abs(p[2]) < 2.4, // 🔥 çardak standının önündeki şerit (tezgâh x -25.4..-24.6, z ±2; müşteri doğuda, ateş -22)
+  luna: p => inLuna(p) && Math.abs(p[0] - 114) < 2.6 && Math.abs(Math.abs(p[2]) - 6.2) < 1.3, // 🎡 lunapark tatlı / içecek tezgâhlarının önü
 };
 const SIPS = 3;                   // bir kahve 3 yudum
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -131,7 +134,7 @@ function tp(p, pos, fade) { p.p = pos.slice(); if (p.ws.readyState === 1) p.ws.s
 
 function snapshot() {
   const now = Date.now();
-  return { t: 'snap', hasChar3: true, feat,
+  return { t: 'snap', hasChar3: true, now, feat, // now: 🎡 dönme dolap herkeste aynı açıda dönsün (lunapark.js lunaClock)
     players: joinedPlayers().map(p => ({ id: p.id, name: p.name, char: p.char,
       p: p.p, r: p.r, anim: p.anim, carry: p.carry ? p.carry.color : null, carryGold: p.carry ? p.carry.gold : false,
       score: p.score, form: p.form || 0, hidden: p.hidden, cup: p.cup || null, sips: p.sips || 0, pose: p.pose || null })),
@@ -308,6 +311,7 @@ function resume(tmp, ws, m) { // yeniden bağlanan istemci; dönen oyuncu bu ba�
     if (!restored) broadcast({ t: 'fx', kind: 'msg', text: `${me.name} eve geldi! 🎄` });
   }
   if (restored && me.hidden < 0) me.pose = okPose(m.pose); // 🪑 oturuyorduysa oturmaya devam (istemcideki poz ile aynı)
+  if (inLuna(me.p) && me.p[1] > 0.5 && !me.pose) me.p = [me.p[0], 0, me.p[2]]; // 🎡 dönme dolapta yenileyen/kopan, kabine dönemiyorsa havada kalmaz: aynı yerde yere iner (ağaç ev bahçede, etkilenmez)
   ws.send(JSON.stringify({ t: 'resumed', id: me.id, char: me.char, p: me.p, token: me.token, spots: HIDE_SPOTS, restored, feat })); // feat: ilk snapshot'tan önce bahçe açık mı bilinsin
   catchUp(ws); ws.send(JSON.stringify({ t: 'smc', n: me.snow || 0 })); // ⛄ elindeki kar
   return me;

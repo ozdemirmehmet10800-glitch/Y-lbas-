@@ -8,7 +8,7 @@ const SFX = {
   special: ['special'], stun: ['stun'], transform: ['transform'],
   stare: ['stare'], chase: ['chase'], caught: ['caught'], trapdoor: ['trapdoor'],
   hs_start: ['hs_start'], found: ['found'], feat: ['feat'], chat: ['chat'],
-  step_wood: ['step_wood'], step_snow: ['step_snow'],
+  step_wood: ['step_wood'], step_snow: ['step_snow_s1', 'step_snow_s2', 'step_snow_s3', 'step_snow_s4'], // karda: yumuşak, 4 çeşit
   // seslendirmeler
   v_sobe: ['v_sobe'],       // ebe: "Önüm, arkam, sağım, solum... sobe! Saklanmayan ebe!"
   v_see: ['v_see'],         // Uzun Adam fısıltısı: "Seni... görüyorum..."
@@ -17,10 +17,12 @@ const SFX = {
   // 🎆 havai fişek ve yılbaşı geri sayımı (fireworks.js), kafede yudum
   fw_launch: ['fw_launch'], fw_boom: ['fw_boom'], fw_crackle: ['fw_crackle'], crowd_cheer: ['crowd_cheer'], sip: ['sip'],
   v_countdown: ['v_countdown'], // "On! Dokuz! ... Bir! MUTLU YILLAR!" (sfxPart ile sayı sayı çalınır)
+  // 🎡 lunapark, otobüs, yeme, kardan adam
+  bus_go: ['bus_go'], bus_arrive: ['bus_arrive'], eat: ['eat1', 'eat2'], snow_pack: ['snow_pack1', 'snow_pack2'],
   // ⛄ kardan adam (snowman.js çağırır; konumlu: sfx('sm_add', { pos: [x, 0, z] }))
   sm_take: ['sm_take1', 'sm_take2'], sm_add: ['sm_add1', 'sm_add2'], sm_deco: ['sm_deco1', 'sm_deco2'], sm_done: ['sm_done'], sm_melt: ['sm_melt'],
 };
-const LOOPS = { fire: 'fire_loop', wind: 'wind_loop', music: 'music' };
+const LOOPS = { fire: 'fire_loop', fire2: 'fire_loop', wind: 'wind_loop', music: 'music', luna: 'luna_loop' }; // fire2: bahçedeki çardağın ateşi
 const MUSIC_VOL = 0.2;
 const url = f => `sounds/${f}.mp3`;
 
@@ -29,7 +31,7 @@ const pre = {};
 for (const files of Object.values(SFX)) for (const f of files) pre[f] = fetch(url(f)).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 
 const prefs = { snd: localStorage.getItem('snd') !== '0', mus: localStorage.getItem('mus') !== '0' };
-let ctx = null, master, sfxBus, musBus, fireGain, windGain, windLP;
+let ctx = null, master, sfxBus, musBus, fireGain, windGain, windLP, fire2Gain, lunaGain, lunaOn = false, fire2On = false, yardFire = null;
 const bufs = {};           // ad -> [{ b, off, norm }]
 const last = {};           // aynı varyasyon üst üste çalmasın
 const listener = { x: 0, z: 0, on: false };
@@ -71,6 +73,7 @@ export function initAudio() {
   fireGain = gain(0, master);
   windLP = ctx.createBiquadFilter(); windLP.type = 'lowpass'; windLP.frequency.value = 8000; windLP.connect(master);
   windGain = gain(0, windLP);
+  fire2Gain = gain(0, master); lunaGain = gain(0, master); // döngüleri ilk gerektiğinde indirilir
   for (const files of Object.values(SFX)) for (const f of files) pre[f].then(decode).then(b => { if (b) (bufs[f] = prep(b)); });
   startLoop('fire', fireGain); startLoop('wind', windGain); startLoop('music', musBus);
   updateButtons();
@@ -127,14 +130,25 @@ export function updateAudio(dt, pos, zone, firePos) {
   const t = ctx.currentTime;
   let fire = 0;
   if (pos && zone === 'house' && firePos) fire = Math.max(0, 1 - Math.hypot(pos.x - firePos.x, pos.z - firePos.z) / 9) ** 1.3 * 0.6;
-  const wind = { yard: 0.5, house: 0.16, cellar: 0.05, lobby: 0.25 }[zone] ?? 0.2;
-  const lp = { yard: 9000, house: 700, cellar: 350, lobby: 2500 }[zone] ?? 2500;
+  const wind = { yard: 0.5, house: 0.16, cellar: 0.05, lobby: 0.25, luna: 0.22 }[zone] ?? 0.2;
+  const lp = { yard: 9000, house: 700, cellar: 350, lobby: 2500, luna: 5000 }[zone] ?? 2500;
+  // 🔥 bahçedeki çardak ateşi (yeri setYardFire ile gelir): yaklaştıkça çıtırtı, evin içinden boğuk ve kısık
+  let fire2 = 0;
+  if (pos && yardFire && (zone === 'yard' || zone === 'house')) fire2 = Math.max(0, 1 - Math.hypot(pos.x - yardFire.x, pos.z - yardFire.z) / 10) ** 1.3 * (zone === 'yard' ? 0.55 : 0.15);
+  if (fire2 > 0 && !fire2On) { fire2On = true; startLoop('fire2', fire2Gain); }
+  glide('fire2', fire2Gain.gain, fire2, t, 0.4);
+  // 🎡 lunapark: kalabalık, dönme dolap ve atlıkarınca müziği; oyunun kendi müziği kısılır
+  const luna = zone === 'luna' ? 0.5 : 0;
+  if (luna && !lunaOn) { lunaOn = true; startLoop('luna', lunaGain); }
+  if (lunaOn) glide('luna', lunaGain.gain, luna, t, 0.8);
   glide('fire', fireGain.gain, fire, t, 0.4);
   glide('wind', windGain.gain, wind, t, 0.6);
   glide('lp', windLP.frequency, lp, t, 0.4);
   const ducked = performance.now() < duckUntil;
-  glide('mus', musBus.gain, prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : 1) : 0, t, ducked ? 0.08 : 0.8);
+  glide('mus', musBus.gain, prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : zone === 'luna' ? 0.35 : 1) : 0, t, ducked ? 0.08 : 0.8);
 }
+// Bahçedeki ateşin yeri (B2'nin çardağı): { x, z } ya da null
+export function setYardFire(p) { yardFire = p ? { x: p.x ?? p[0], z: p.z ?? p[2] } : null; }
 // Hedef değişmediyse her karede yeni otomasyon olayı ekleme (telefonda ses iş parçacığını boşuna yorar)
 const glided = {};
 function glide(key, param, v, t, tc) {
@@ -145,12 +159,13 @@ function glide(key, param, v, t, tc) {
 // Ayak sesleri: yerdeyken yürürken / koşarken adım adım; havadan yere inince tok bir adım
 let stepT = 0, wasGrounded = true;
 export function stepSounds(dt, grounded, moving, running, surface) {
-  const name = surface === 'snow' ? 'step_snow' : 'step_wood';
-  if (grounded && !wasGrounded) { sfx(name, { vol: 0.9, rate: 0.85, vary: 0.05 }); stepT = 0.2; }
+  const snow = surface === 'snow', name = snow ? 'step_snow' : 'step_wood';
+  const k = snow ? 0.5 : 1, lp = snow ? 4200 : 0; // karda: daha kısık ve yumuşak (tiz çıtırtı süzülür)
+  if (grounded && !wasGrounded) { sfx(name, { vol: 0.9 * k, rate: 0.85, vary: 0.05, lp }); stepT = 0.2; }
   wasGrounded = grounded;
   if (!grounded || !moving) { stepT = Math.min(stepT, 0.08); return; }
   stepT -= dt;
-  if (stepT <= 0) { stepT = running ? 0.29 : 0.44; sfx(name, { vol: running ? 0.55 : 0.4, vary: 0.12 }); }
+  if (stepT <= 0) { stepT = running ? 0.29 : 0.44; sfx(name, { vol: (running ? 0.55 : 0.4) * k, vary: 0.12, lp }); }
 }
 
 // 🎵 müzik / 🔊 ses düğmeleri (M tuşu müziği açar/kapatır), tercih tarayıcıda saklanır

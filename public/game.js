@@ -7,6 +7,7 @@ import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.j
 import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseInput, poseHold, poseAction, remoteEmote } from './anim.js'; // 🪑 oturma, uzanma, el sallama
 import { initFood, makeFood, foodAction, useLabel, doneText, bite, isFood } from './food.js'; // 🍰 tatlılar, içecekler
 import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
+import { initLuna, updateLuna, lunaAction, inLunaP, LUNA, lunaClock } from './lunapark.js'; // 🎡 lunapark (otobüsle gidilir)
 import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
 import { initSnowman, snowmanAction } from './snowman.js'; // ⛄ kar topla, kardan adam yap
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
@@ -77,7 +78,7 @@ const hemi = scene.children.find(o => o.isHemisphereLight);
 const inHouseP = p => p.x > -10.2 && p.x < 10.2 && p.z > -7.2 && p.z < 7.2;
 const inBasementP = p => p.z > 38;
 const inCafeP = p => p.z < -60;                           // ☕ kafe (uzakta, salondaki kafe kapısından ışınlanılır)
-const inYardP = p => !inHouseP(p) && !inBasementP(p) && !inCafeP(p);
+const inYardP = p => !inHouseP(p) && !inBasementP(p) && !inCafeP(p) && !inLunaP(p); // 🎡 lunapark bahçe sayılmaz (kafe gibi)
 const CAFE = { x1: -6, x2: 6, z1: -79, z2: -70 };        // kafe odası
 const CAFE_DOOR = new THREE.Vector3(-9.9, 0, 3.0);         // salonun batı duvarındaki kafe kapısı
 const CAFE_SPAWN = new THREE.Vector3(0, 0, CAFE.z2 - 1.8), CAFE_EXIT = new THREE.Vector3(0, 0, CAFE.z2 - 0.5);
@@ -893,7 +894,7 @@ function monsterPlay(name, force) {
 }
 function updateMonster(dt) {
   if (!monster.seen) return;
-  monster.root.visible = true;
+  monster.root.visible = !inLunaP(camera.position) && !inCafeP(camera.position) && !inBasementP(camera.position); // kamera lunapark/kafe/bodrumdayken bahçedeki Uzun Adam çizilmez
   monster.root.position.lerp(monster.target, Math.min(1, dt * 6));
   let dr = monster.r - monster.root.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   monster.root.rotation.y += dr * Math.min(1, dt * 5);
@@ -1003,6 +1004,7 @@ function interaction() {
       if (k) return { btn: 'Al', text: `☕ ${COFFEES[k].name} al`, act: () => send({ t: 'coffee', k }) };
     }
   }
+  const lu = lunaAction(me, { inYard: feat.yard && inYardP(me.pos) }); if (lu) return lu; // 🚌 otobüse bin (bahçedeki durak / lunapark)
   if (feat.cellar && me.pos.y < 0.5 && Math.hypot(me.pos.x - TRAPDOOR.x, me.pos.z - TRAPDOOR.z) < 0.9)
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); sfx('trapdoor') || beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
@@ -1093,6 +1095,7 @@ function applyFeat(f) {
 }
 function onSnap(s) {
   lastSnap = s;
+  lunaClock(s.now); // 🎡 sunucu saati: dönme dolabın açısı
   if (s.feat) applyFeat(s.feat);
   if (!joined) { renderCards(); return; }
   syncGifts(s.gifts);
@@ -1327,6 +1330,7 @@ function collide(p, ghost) {
   }
   if (inCafeP(p)) { p.x = THREE.MathUtils.clamp(p.x, CAFE.x1 + RADIUS, CAFE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, CAFE.z1 + RADIUS, CAFE.z2 - RADIUS); }
   else if (inBasementP(p)) { p.x = THREE.MathUtils.clamp(p.x, BASE.x1 + RADIUS, BASE.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, BASE.z1 + RADIUS, BASE.z2 - RADIUS); }
+  else if (inLunaP(p)) { p.x = THREE.MathUtils.clamp(p.x, LUNA.x1 + RADIUS, LUNA.x2 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, LUNA.z1 + RADIUS, LUNA.z2 - RADIUS); } // 🎡
   else if (!feat.yard && !ghost) { p.x = THREE.MathUtils.clamp(p.x, -9.8 + RADIUS, 9.8 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -6.8 + RADIUS, 6.8 - RADIUS); } // sadece ev
   else { p.x = THREE.MathUtils.clamp(p.x, -YARD_X + 0.4 + RADIUS, YARD_X - 0.4 - RADIUS); p.z = THREE.MathUtils.clamp(p.z, -YARD_Z + 0.4 + RADIUS, YARD_Z - 0.4 - RADIUS); }
 }
@@ -1484,7 +1488,7 @@ function tick() {
     me.grounded = false;
     if (me.pos.y <= ground && me.vy <= 0) { me.pos.y = ground; me.vy = 0; me.grounded = true; } // yükselirken kenara değersen zıplaman kesilmez
     poseHold(me, dt); // 🪑 oturan / uzanan yerinde kalır
-    stepSounds(dt, me.grounded, anim === 'walk' || anim === 'run', anim === 'run', inYardP(me.pos) ? 'snow' : 'wood'); // 🔊 ayak sesleri
+    stepSounds(dt, me.grounded, anim === 'walk' || anim === 'run', anim === 'run', inYardP(me.pos) || inLunaP(me.pos) ? 'snow' : 'wood'); // 🔊 ayak sesleri
     if (av.specialT > 0) anim = 'special';
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
     if (anim !== 'special') av.play(anim);
@@ -1531,8 +1535,9 @@ function tick() {
   updatePoofs(dt);
   updateBalls(dt);
   // 🔊 şömine çıtırtısı, rüzgâr, müzik kısma (kafe de içeri sayılır)
-  updateAudio(dt, joined && me ? me.pos : null, !(joined && me) ? 'lobby' : inBasementP(me.pos) ? 'cellar' : inYardP(me.pos) ? 'yard' : 'house', fireLight.position);
+  updateAudio(dt, joined && me ? me.pos : null, !(joined && me) ? 'lobby' : inBasementP(me.pos) ? 'cellar' : inLunaP(me.pos) ? 'luna' : inYardP(me.pos) ? 'yard' : 'house', fireLight.position);
   updateFireworks(dt, scene, feat.fireworks, joined && me ? me.pos : null, camera); // 🎆 havai fişek + geri sayım gösterisi
+  updateLuna(dt, camera); // 🎡 lunapark yalnızca kamera oradayken çizilir ve döner
   // Bodrumdayken dışarının ay ışığı içeri vurmasın
   const where = !me ? 0 : inCafeP(me.pos) ? 2 : inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4); // 0 ev/bahçe, 1 bodrum, 2 kafe
   moon.intensity += ([1.0, 0.05, 0.05][where] - moon.intensity) * k;
@@ -1545,6 +1550,7 @@ function tick() {
 initFood({ scene, send, CAFE, colliders }); // 🍰 kafede tatlı vitrini, ürün noktaları
 initAnim({ scene, propLoads, send, remotes, getMe: () => me, isJoined: () => joined, canAct }); // 🪑 oturma, uzanma, el sallama
 initSnowman({ scene, ws, send, colliders, getFeat: () => feat, canAct }); // ⛄ kardan adam
+initLuna({ scene, colliders, teleport, feed, getFeat: () => feat, setYaw: v => { yaw = v; } }); // 🎡 lunapark
 initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
