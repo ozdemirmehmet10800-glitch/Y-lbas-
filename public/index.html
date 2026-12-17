@@ -84,7 +84,7 @@
   body:not(.f-hs) #hsBtn { display: none !important; }
   #adminBtn { display: none; position: absolute; right: 14px; bottom: 110px; pointer-events: auto; font-size: 20px; padding: 6px 12px; box-shadow: none; background: linear-gradient(#ffd166, #e0a100); border: 2px solid #fff8; }
   body.admin #adminBtn { display: block; }
-  body.touch #adminBtn { right: 128px; bottom: 124px; width: 64px; height: 64px; border-radius: 50%; padding: 0; font-size: 28px; }
+  body.touch #adminBtn { right: 84px; bottom: 2px; font-size: 15px; padding: 3px 8px; } /* telefonda en altta Koş ile Özel'in arasında: alttaki 🎵🔊⚙️🚪 sırası uzasa da çakışmaz */
   #admin { position: absolute; top: 140px; right: 14px; width: 270px; pointer-events: auto; background: #0b1530ee; border: 2px solid #ffd16699; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
   #admin h3 { margin: 0 0 2px; color: #ffd166; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
   #admin .sec { font-size: 12px; opacity: .7; margin-top: 6px; }
@@ -103,7 +103,7 @@
   #btnDown { display: none; right: 212px; bottom: 120px; width: 64px; height: 64px; font-size: 26px; background: linear-gradient(#3a86ff, #1f5fc4); }
   body.flying #btnDown { display: block; }
   #hsBtn { position: absolute; right: 14px; bottom: 62px; pointer-events: auto; font-size: 15px; padding: 8px 14px; box-shadow: none; background: #ffffff26; border: 2px solid #fff5; }
-  body.touch #hsBtn { right: auto; left: 12px; bottom: 215px; font-size: 13px; padding: 6px 10px; }
+  body.touch #hsBtn { right: auto; left: 12px; bottom: 262px; font-size: 13px; padding: 6px 10px; } /* 👋🧘 düğmelerinin üstünde */
   #prompt { display: none; position: absolute; bottom: 70px; left: 50%; transform: translateX(-50%); background: #000b; padding: 8px 16px; border-radius: 12px; font-size: 16px; white-space: nowrap; }
   body.touch #prompt { bottom: 300px; font-size: 14px; white-space: normal; max-width: 80vw; text-align: center; }
   #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 20; }
@@ -116,7 +116,8 @@
   #sndBox { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; pointer-events: auto; }
   #sndBox button { font-size: 17px; padding: 4px 10px; box-shadow: none; background: #ffffff26; border: 2px solid #fff5; }
   #sndBox button.off { opacity: .45; text-decoration: line-through; }
-  body.touch #sndBox { top: auto; left: 8px; bottom: 6px; }
+  body.touch #sndBox { top: auto; left: 8px; bottom: 6px; flex-wrap: wrap-reverse; max-width: 186px; row-gap: 4px; pointer-events: none; }
+  body.touch #sndBox > * { pointer-events: auto; } /* sıranın boş köşesi Koş düğmesinin dokunuşunu yutmasın */ /* sığmayan düğme Koş'un altına girmesin, bir üst sıraya çıksın */
   body.touch #sndBox button { font-size: 15px; padding: 3px 8px; }
   @media (max-width: 700px), (max-height: 500px) {
     h1 { font-size: 28px; }
@@ -131,7 +132,15 @@
     #scores { font-size: 13px; min-width: 130px; padding: 6px 10px; top: 8px; right: 8px; }
     #status { font-size: 13px; bottom: auto; top: 8px; left: 8px; transform: none; max-width: calc(100vw - 160px); text-align: left; }
     #big { font-size: 40px; }
-    #feed { top: 50px; font-size: 13px; }
+    #feed { top: 66px; font-size: 13px; max-width: calc(100vw - 160px); } /* üstteki yazı ve skor tablosunun altına binmesin */
+  }
+  /* yatay telefon: ekran alçak, alttan 262/300 px yukarısı üstteki yazılara biniyor */
+  @media (orientation: landscape) and (max-height: 500px) {
+    body.touch #sndBox { max-width: 300px; }
+    body.touch #hsBtn { left: 50%; transform: translateX(-50%); bottom: 6px; }
+    body.touch #chatBtn { right: 230px; bottom: 6px; } /* sağ üstte skor tablosunun altında kalıyordu */
+    #scores { max-height: 84px; overflow-y: auto; pointer-events: auto; overscroll-behavior: contain; } /* çok oyuncuda ❄️ etkileşim düğmesine (üstü 96 px) uzamasın, kaydırılsın */
+    body.touch #prompt { bottom: 96px; left: 42%; max-width: 38vw; }
   }
 </style>
 <script type="importmap">
@@ -182,6 +191,8 @@
     <button data-feat="snow">❄️ Kartopu (bahçede)</button>
     <button data-feat="hs">🙈 Saklambaç</button>
     <button data-feat="cellar">🔦 Gizli bodrum</button>
+    <button data-feat="fireworks">🎆 Havai fişek</button>
+    <button id="cdBtn">🎉 Yılbaşı geri sayımı (10 sn)</button>
     <div class="sec">Admin güçleri (sadece sen)</div>
     <button data-pow="fly">🕊️ Uçma</button>
     <button data-pow="ghost">👻 Duvardan geçme</button>

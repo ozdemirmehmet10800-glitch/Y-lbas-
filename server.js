@@ -13,8 +13,9 @@ const MAX_GIFTS = 9;
 // Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: adminler (Berkay, Aga1) oyunda 👑 panelinden açar/kapatır.
 const ADMINS = [3, 6]; // Berkay + Aga1 (Claude'un test karakteri)
 const LOOK_CHAR = 6;   // 🧪 Aga1 admin panelinden Enes/Serenay/Berkay/Ahri/Lee Sin kılığına girer (karakter güncellemesi testi)
-const feat = { yard: false, snow: false, hs: false, cellar: false }; // sunucu açılınca hepsi kapalı
-const FEAT_NAMES = { yard: '🌲 Bahçe', snow: '❄️ Kartopu', hs: '🙈 Saklambaç', cellar: '🔦 Gizli bodrum' };
+const feat = { yard: false, snow: false, hs: false, cellar: false, fireworks: false }; // sunucu açılınca hepsi kapalı
+const FEAT_NAMES = { yard: '🌲 Bahçe', snow: '❄️ Kartopu', hs: '🙈 Saklambaç', cellar: '🔦 Gizli bodrum', fireworks: '🎆 Havai fişek' };
+let cdUntil = 0; // 🎉 yılbaşı geri sayımı + gösterisi bitene kadar yenisi başlamaz
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
   '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.json': 'application/json', '.mp3': 'audio/mpeg' };
@@ -291,6 +292,11 @@ wss.on('connection', ws => {
       if (!ADMINS.includes(me.char) || !Object.prototype.hasOwnProperty.call(feat, m.k) || now - (me.lastFeat || 0) < 250) return;
       me.lastFeat = now;
       setFeature(m.k, !!m.on, me);
+    } else if (m.t === 'countdown') {
+      // 🎉 admin herkes için 10 sn'lik yılbaşı geri sayımını başlatır (istemcide fireworks.js)
+      if (!ADMINS.includes(me.char) || now < cdUntil) return;
+      cdUntil = now + 10000 + 11000;
+      broadcast({ t: 'fx', kind: 'countdown', ms: 10000, text: `👑 ${displayName(me)} yılbaşı geri sayımını başlattı! 🎉` });
     } else if (m.t === 'snow') {
       // kartopu: sadece bahçede, saniyede ~1 tane
       if (!inYard(me.p) || me.hidden >= 0 || now - me.lastSnow < 700) return;

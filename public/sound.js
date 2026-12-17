@@ -14,6 +14,9 @@ const SFX = {
   v_see: ['v_see'],         // Uzun Adam fısıltısı: "Seni... görüyorum..."
   v_chase: ['v_chase'],     // Uzun Adam fısıltısı: "Kaçamazsın..."
   v_hohoho: ['v_hohoho'],   // "Ho ho ho! Mutlu yıllar!" (altın / gizli hediye teslim edilince)
+  // 🎆 havai fişek ve yılbaşı geri sayımı (fireworks.js), kafede yudum
+  fw_launch: ['fw_launch'], fw_boom: ['fw_boom'], fw_crackle: ['fw_crackle'], crowd_cheer: ['crowd_cheer'], sip: ['sip'],
+  v_countdown: ['v_countdown'], // "On! Dokuz! ... Bir! MUTLU YILLAR!" (sfxPart ile sayı sayı çalınır)
 };
 const LOOPS = { fire: 'fire_loop', wind: 'wind_loop', music: 'music' };
 const MUSIC_VOL = 0.2;
@@ -91,8 +94,24 @@ export function sfx(name, o = {}) {
   const it = bufs[f], src = ctx.createBufferSource();
   src.buffer = it.b;
   src.playbackRate.value = (o.rate ?? 1) * (1 + (o.vary || 0) * (Math.random() * 2 - 1));
-  src.connect(gain(vol * it.norm, sfxBus));
+  src.connect(gain(vol * it.norm, lowpass(o.lp)));
   src.start(ctx.currentTime + (o.at || 0), it.off);
+  return true;
+}
+// o.lp: boğuk duyulsun diye alçak geçiren süzgeç (Hz), örn. içeriden duyulan havai fişek
+function lowpass(hz) {
+  if (!hz) return sfxBus;
+  const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = hz; f.connect(sfxBus); return f;
+}
+// Bir dosyanın sadece bir parçası (start..start+dur sn, dosyanın başından): geri sayımda her sayı ekrandaki rakamla çalar
+export function sfxPart(name, start, dur, o = {}) {
+  if (!ctx) return false;
+  const f = (SFX[name] || []).find(n => bufs[n]);
+  if (!f) return false;
+  const it = bufs[f], src = ctx.createBufferSource(), g = gain(0, sfxBus), t = ctx.currentTime + (o.at || 0), v = (o.vol ?? 1) * it.norm;
+  src.buffer = it.b; src.connect(g);
+  g.gain.setValueAtTime(v, t); g.gain.setValueAtTime(v, t + Math.max(0, dur - 0.05)); g.gain.linearRampToValueAtTime(0, t + dur); // sonu tıkırdamasın
+  src.start(t, start, dur);
   return true;
 }
 // Korkulu anlarda müzik birkaç saniye kısılır
@@ -108,11 +127,17 @@ export function updateAudio(dt, pos, zone, firePos) {
   if (pos && zone === 'house' && firePos) fire = Math.max(0, 1 - Math.hypot(pos.x - firePos.x, pos.z - firePos.z) / 9) ** 1.3 * 0.6;
   const wind = { yard: 0.5, house: 0.16, cellar: 0.05, lobby: 0.25 }[zone] ?? 0.2;
   const lp = { yard: 9000, house: 700, cellar: 350, lobby: 2500 }[zone] ?? 2500;
-  fireGain.gain.setTargetAtTime(fire, t, 0.4);
-  windGain.gain.setTargetAtTime(wind, t, 0.6);
-  windLP.frequency.setTargetAtTime(lp, t, 0.4);
+  glide('fire', fireGain.gain, fire, t, 0.4);
+  glide('wind', windGain.gain, wind, t, 0.6);
+  glide('lp', windLP.frequency, lp, t, 0.4);
   const ducked = performance.now() < duckUntil;
-  musBus.gain.setTargetAtTime(prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : 1) : 0, t, ducked ? 0.08 : 0.8);
+  glide('mus', musBus.gain, prefs.mus ? MUSIC_VOL * (ducked ? 0.25 : 1) : 0, t, ducked ? 0.08 : 0.8);
+}
+// Hedef değişmediyse her karede yeni otomasyon olayı ekleme (telefonda ses iş parçacığını boşuna yorar)
+const glided = {};
+function glide(key, param, v, t, tc) {
+  if (glided[key] !== undefined && Math.abs(glided[key] - v) < 0.002) return;
+  glided[key] = v; param.setTargetAtTime(v, t, tc);
 }
 
 // Ayak sesleri: yerdeyken yürürken / koşarken adım adım; havadan yere inince tok bir adım

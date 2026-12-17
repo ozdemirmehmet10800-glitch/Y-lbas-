@@ -5,6 +5,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
 import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseInput, poseHold, poseAction, remoteEmote } from './anim.js'; // 🪑 oturma, uzanma, el sallama
+import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 
@@ -28,7 +29,7 @@ const TEST_CHARS = [6, 7, 8];
 const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
 // Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: adminler (Berkay, Aga1) 👑 panelinden açar/kapatır.
 // Açık/kapalı bilgisi sunucudan gelir (snapshot.feat).
-const feat = { yard: false, snow: false, hs: false, cellar: false };
+const feat = { yard: false, snow: false, hs: false, cellar: false, fireworks: false };
 const ADMINS = [3, 6]; // Berkay + Aga1 (Claude'un test karakteri)
 const LOOK_CHAR = 6;   // 🧪 Aga1 admin panelinden Enes/Serenay/Berkay/Ahri/Lee Sin kılığına girer (karakter güncellemesi testi)
 // Görünen ad: dönüşmüşse yeni adı; kılığa girmiş test karakteri "Aga1 (Enes)" diye görünür, gerçek Enes'le karışmasın
@@ -1141,6 +1142,7 @@ function big(text) { const b = $('big'); b.textContent = text; b.style.opacity =
 function onFx(m) {
   if (!joined) return;
   if (m.kind === 'msg') feed(m.text);
+  else if (m.kind === 'countdown') { feed(m.text); startCountdown(m.ms); } // 🎉 herkeste aynı anda 10 sn
   else if (m.kind === 'pickup') sfx('pickup', { vol: 0.8 }) || beep(880, 0.08, 'triangle');
   else if (m.kind === 'stare') {
     if (me && Math.hypot(me.pos.x - m.p[0], me.pos.z - m.p[2]) < 8) {
@@ -1194,11 +1196,11 @@ function onFx(m) {
   } else if (m.kind === 'emote') {
     if (m.id !== myId) remoteEmote(remotes.get(m.id)?.avatar); // 👋
   } else if (m.kind === 'coffee') {
-    feed(m.text); if (m.id === myId) beep(660, 0.1, 'sine');
+    feed(m.text); if (m.id === myId) sfx('pickup', { rate: 0.85, vol: 0.7 }) || beep(660, 0.1, 'sine');
   } else if (m.kind === 'sip') {
     const av = m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar;
     if (av) av.sip();
-    if (m.id === myId) { beep(260, 0.3, 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed('☕ Kahven bitti. Kafeden yenisini alabilirsin.'), SIP_DUR * 1000); }
+    if (m.id === myId) { sfx('sip', { at: 0.5, vol: 0.7 }) || beep(260, 0.3, 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed('☕ Kahven bitti. Kafeden yenisini alabilirsin.'), SIP_DUR * 1000); }
   } else if (m.kind === 'feat') {
     feed(m.text); sfx('feat', { rate: m.on ? 1 : 0.85 }) || beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
@@ -1374,6 +1376,7 @@ $('admin').addEventListener('click', e => {
   e.stopPropagation();
   const b = e.target.closest('button'); if (!b || !isAdmin()) return;
   if (b.dataset.feat) send({ t: 'feature', k: b.dataset.feat, on: !feat[b.dataset.feat] });
+  else if (b.id === 'cdBtn') send({ t: 'countdown' }); // 🎉 yılbaşı geri sayımı
   else if (b.dataset.pow) setPower(b.dataset.pow, !me[b.dataset.pow]);
   else if (b.dataset.look && myChar === LOOK_CHAR) send({ t: 'look', form: +b.dataset.look });
   else if (b.id === 'adminClose') toggleAdmin(false);
@@ -1520,6 +1523,7 @@ function tick() {
   updateBalls(dt);
   // 🔊 şömine çıtırtısı, rüzgâr, müzik kısma (kafe de içeri sayılır)
   updateAudio(dt, joined && me ? me.pos : null, !(joined && me) ? 'lobby' : inBasementP(me.pos) ? 'cellar' : inYardP(me.pos) ? 'yard' : 'house', fireLight.position);
+  updateFireworks(dt, scene, feat.fireworks, joined && me ? me.pos : null, camera); // 🎆 havai fişek + geri sayım gösterisi
   // Bodrumdayken dışarının ay ışığı içeri vurmasın
   const where = !me ? 0 : inCafeP(me.pos) ? 2 : inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4); // 0 ev/bahçe, 1 bodrum, 2 kafe
   moon.intensity += ([1.0, 0.05, 0.05][where] - moon.intensity) * k;

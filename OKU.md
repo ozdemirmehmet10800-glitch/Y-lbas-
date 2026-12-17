@@ -100,3 +100,10 @@ Sunucu uyuyup yeniden açılınca (Render'da 15 dakika kimse girmezse) ayarlar s
 - **Gizli oda:** mutfakta buzdolabının yanında yerde bir kapak var. Üstüne gelip **E** (telefonda "Aç") ile bodruma inilir, merdivenden **E** ile çıkılır. Aşağıda 5 puanlık mor gizli hediye 💎 var; alındıktan 45 sn sonra yenisi çıkar.
 - **Saklambaç:** **H** ya da 🙈 Saklambaç düğmesi (en az 2 oyuncu). Rastgele biri ebe olur ve 15 saniye gözleri kapalı sayar, diğerleri saklanır. Yatağın altı, dolaplar, perde arkaları, kanepe, ağaç, kardan adam, çalılık ve bodrum saklanma yerleridir: yanına gidip **E** (telefonda "Saklan") ile saklanırsın, saklanınca görünmez olursun. Ebe yanına gelirse bulunursun. Herkes bulununca biter; ilk bulunan sonraki turda ebe olur. Düğmeye tekrar basan saklambacı bitirir. Saklambaç sırasında hediye toplanmaz.
 - **Uzun Adam (bahçe açıkken):** bahçede dolaşır, eve giremez. Bahçedeki oyuncuları kovalar ve yakalar; saklanmış oyuncuları görmez.
+
+## 🎆 Havai fişek ve yılbaşı geri sayımı
+Admin panelinde (Berkay, Aga1) iki düğme var:
+- 🎆 **Havai fişek:** diğer özellikler gibi herkes için açılır ve kapanır. Açıkken evin çevresinden roketler kalkar ve gökyüzünde renkli fişekler patlar. Ev çatısız olduğu için içeriden de görünürler. Kalkış, patlama ve çıtırtı sesleri (ElevenLabs) var; içerideyken boğuk, bodrumda ve kafede çok kısık duyulurlar. Fişekler her oyuncunun ekranında bakılan yöne, ufka yakın patlar.
+- 🎉 **Yılbaşı geri sayımı (10 sn):** herkesin ekranında aynı anda 10'dan geriye sayar. Her sayıyı bir ses yüksek sesle söyler ("On! Dokuz! … Bir!"). Sıfırda "MUTLU YILLAR!" diye bağırır, kalabalık sevinç çığlığı atar, yazı çıkar ve büyük bir fişek gösterisi başlar. Havai fişek kapalıyken de çalışır. Gösteri bitene kadar (yaklaşık 21 sn) yeni geri sayım başlatılamaz.
+
+Kod `public/fireworks.js` dosyasında. Telefonu yormamak için aynı anda görünen kıvılcım sayısı ⚙️ kalite seviyesine bağlı: Düşük'te en çok 400, Orta'da 800, Yüksek'te 1600. Kalite bilgisi yoksa telefonda 700, bilgisayarda 1600.
