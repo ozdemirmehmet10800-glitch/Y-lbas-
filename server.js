@@ -45,7 +45,11 @@ const inBasement = p => p[2] > 38;
 const inCafe = p => p[2] < -60; // ☕ kafe: uzakta kurulu, salondaki kafe kapısından ışınlanılır
 const inYard = p => !inHouse(p) && !inBasement(p) && !inCafe(p);
 const COUNTER_Z = -77.6;          // kafe tezgâhının önü
-const COFFEES = { tk: 'Türk kahvesi', latte: 'Latte', amer: 'Americano' };
+const COFFEES = { tk: '☕ Türk kahvesi', latte: '☕ Latte', amer: '☕ Americano', salep: '🥛 Salep', cikolata: '🍫 Sıcak çikolata', limonata: '🍋 Limonata', // 🍰 bütün ürünler (public/food.js ITEMS)
+  baklava: '🍯 Baklava', lokum: '🍬 Lokum', kurabiye: '🍪 Zencefilli kurabiye', pasta: '🍰 Yılbaşı pastası', pamuk: '🍭 Pamuk şeker', elma: '🍎 Elma şekeri' };
+const SHOP_ZONES = { // 🍰 ürün alınabilen yerler: her bölge tek satır (çardak standı, lunapark stantları buraya eklenir)
+  cafe: p => inCafe(p) && (Math.abs(p[2] - COUNTER_Z) < 1.6 || p[0] > 3.5),
+};
 const SIPS = 3;                   // bir kahve 3 yudum
 const dist2 = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const INSIDE_RESPAWN = [-1.5, 0, -2.5];   // canavar yakalayınca buraya döner
@@ -219,9 +223,11 @@ const newToken = () => BOOT_ID + crypto.randomBytes(9).toString('hex');
 const okForm = (c, f) => f === 0 || f === FORM_OF[c] || (c === LOOK_CHAR && [1, 2, 3, 4, 5].includes(f));
 const okPos = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite) && Math.abs(p[0]) < 200 && Math.abs(p[2]) < 200 && p[1] > -10 && p[1] < 40;
 const okScore = s => Number.isInteger(s) && s >= 0 && s <= MAX_SCORE;
-function okPose(q) { // 'pose' dalındaki doğrulamanın aynısı
+function okPose(q) { // 'pose' dalındaki doğrulamanın aynısı (h 0..40: dönme dolap kabini; s: hareketli koltuk)
   const k = q && ['sit', 'lie', 'floor'].includes(q.k) ? q.k : null, h = Number(q?.h);
-  return k ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 3) : 0 } : null;
+  const r = k ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 40) : 0 } : null;
+  if (r && typeof q.s === 'string' && /^[\w-]{1,32}$/.test(q.s)) r.s = q.s;
+  return r;
 }
 function catchUp(ws) { // 🎉 geri sayım sürerken giren / geri dönen de kalan süreyi görsün
   const left = cdUntil - CD_SHOW - Date.now();
@@ -377,7 +383,8 @@ wss.on('connection', ws => {
     } else if (m.t === 'pose') {
       // 🪑 oturma / yatağa uzanma / yere oturma: başkaları da görsün
       const k = ['sit', 'lie', 'floor'].includes(m.k) ? m.k : null, h = Number(m.h);
-      me.pose = k && me.hidden < 0 ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 3) : 0 } : null;
+      me.pose = k && me.hidden < 0 ? { k, h: Number.isFinite(h) ? Math.min(Math.max(h, 0), 40) : 0 } : null;
+      if (me.pose && typeof m.s === 'string' && /^[\w-]{1,32}$/.test(m.s)) me.pose.s = m.s; // hareketli koltuk (dönme dolap kabini)
     } else if (m.t === 'emote') {
       // 👋 el sallama
       if (m.e !== 'wave' || me.hidden >= 0 || now - (me.lastEmote || 0) < 2000) return;
@@ -385,9 +392,10 @@ wss.on('connection', ws => {
       broadcast({ t: 'fx', kind: 'emote', id: me.id, e: 'wave' });
     } else if (m.t === 'coffee') {
       // ☕ kafede tezgâhtan kahve al
-      if (!Object.prototype.hasOwnProperty.call(COFFEES, m.k) || me.cup || !inCafe(me.p) || Math.abs(me.p[2] - COUNTER_Z) > 1.6) return;
+      const zone = Object.prototype.hasOwnProperty.call(SHOP_ZONES, m.zone || 'cafe') ? SHOP_ZONES[m.zone || 'cafe'] : null;
+      if (!Object.prototype.hasOwnProperty.call(COFFEES, m.k) || me.cup || me.hidden >= 0 || !zone || !zone(me.p)) return;
       me.cup = m.k; me.sips = 0;
-      broadcast({ t: 'fx', kind: 'coffee', id: me.id, k: m.k, text: `☕ ${displayName(me)} ${COFFEES[m.k]} aldı` });
+      broadcast({ t: 'fx', kind: 'coffee', id: me.id, k: m.k, text: `${displayName(me)} ${COFFEES[m.k]} aldı` });
     } else if (m.t === 'sip') {
       // bir yudum: herkes içme hareketini görür; 3. yudumda bardak biter
       if (!me.cup || me.hidden >= 0 || now - (me.lastSip || 0) < 2000) return;

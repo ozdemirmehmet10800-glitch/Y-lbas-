@@ -3,13 +3,14 @@
 // (Hips, UpLeg/Leg/Foot/ToeBase, Arm/ForeArm), o yüzden tek kod hepsinde çalışır; yeni Meshy karakterlerinde de çalışır.
 // Aga test karakterlerinde (kemik yok) bacak ve kol parçaları döndürülür.
 import * as THREE from 'three';
+import { isFood, BITE_DUR } from './food.js';
 
 export const WAVE_DUR = 2.2;  // el sallama süresi (sn)
 const POSE_SPEED = 7;         // oturma / kalkma geçişi (~0.4 sn)
 const SEAT_T = 0.1;           // otururken kalça ekleminin oturağın üstündeki yüksekliği
 const SIT_FWD = -0.02;        // oturma noktası: eşyanın ortasından öne (+) / arkaya (-)
 const EXIT_T = 0.3;           // kalkarken oturduğun yerden çıkış süresi
-const SEAT_RE = /Chair|Couch|Sofa|Stool|Bench|Armchair/i, BED_RE = /(^|_)Bed(_|$)/i;
+const SEAT_RE = /Chair|Couch|Sofa|Stool|Bench|Armchair|Toilet/i, BED_RE = /(^|_)Bed(_|$)/i;
 
 let D = null;                 // game.js'ten gelenler: send, remotes, getMe, isJoined, canAct
 export const SLOTS = [];      // oturulacak / uzanılacak yerler { k: 'sit'|'lie', x, z, h, r }
@@ -24,17 +25,19 @@ export function initAnim(deps) {
     if (e.code === 'KeyX') floorSit();
   });
   addButtons();
-  if (location.search.includes('debug')) window.dbgAnim = { SLOTS, wave, floorSit, takeSlot: s => takeSlot(D.getMe(), s), standUp: () => standUp(D.getMe()) };
+  if (location.search.includes('debug')) window.dbgAnim = { SLOTS, wave, floorSit, attachSeat, detachSeat, rebuild: () => { SLOTS.splice(0, SLOTS.length, ...SLOTS.filter(s => s.moving)); buildSlots(deps.scene); }, takeSlot: s => takeSlot(D.getMe(), s), standUp: () => standUp(D.getMe()) };
 }
 
 // Eşyaların gerçek şekline bakarak oturma yerlerini bul: arkalığın olduğu taraf en yüksek, oturak öne bakar.
 // Yatakta başlık en yüksek taraftır; yatağa iki kişi yan yana uzanabilir.
 function buildSlots(scene) {
   const rc = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
-  const hAt = (o, x, z) => { rc.set(from.set(x, 6, z), down); const hit = rc.intersectObject(o, true)[0]; return hit ? hit.point.y : 0; };
+  let top = 6;
+  const hAt = (o, x, z) => { rc.set(from.set(x, top, z), down); const hit = rc.intersectObject(o, true)[0]; return hit ? hit.point.y : 0; };
   for (const o of scene.children) {
     const name = o.name || '', lie = BED_RE.test(name), sit = !lie && SEAT_RE.test(name), b = o.userData?.box;
     if (!(lie || sit) || !b) continue;
+    top = (Number.isFinite(b.max.y) ? b.max.y : 5) + 1; // yüksekteki eşya (ağaç ev) da bulunur
     const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2, hx = (b.max.x - b.min.x) / 2, hz = (b.max.z - b.min.z) / 2;
     if (Math.min(hx, hz) < 0.2) continue; // kanepenin ince kol parçası: oturulmaz
     const sides = [[1, 0, hx], [-1, 0, hx], [0, 1, hz], [0, -1, hz]].map(([dx, dz, e]) => ({ dx, dz, e, h: hAt(o, cx + dx * e * 0.8, cz + dz * e * 0.8) }));
@@ -44,10 +47,14 @@ function buildSlots(scene) {
     if (!fx && !fz) { fx = Math.sin(o.rotation.y); fz = Math.cos(o.rotation.y); } // tabure: arkalık yok
     const fl = Math.hypot(fx, fz); fx /= fl; fz /= fl;
     const r = Math.atan2(fx, fz), depth = Math.abs(fx) * hx + Math.abs(fz) * hz, width = Math.abs(fz) * hx + Math.abs(fx) * hz;
-    if (sit) {
-      const x = cx + fx * SIT_FWD, z = cz + fz * SIT_FWD;
-      SLOTS.push({ k: 'sit', x, z, h: hAt(o, cx + fx * depth * 0.25, cz + fz * depth * 0.25), r, name, box: [b.min.x, b.min.z, b.max.x, b.max.z] });
-    } else {
+    if (sit) for (const off of width >= 0.6 ? [-0.4, 0.4] : [0]) { // uzun bank (1.2 m+): iki kişi yan yana (width yarım genişlik)
+      const x = cx + fx * SIT_FWD - fz * off, z = cz + fz * SIT_FWD + fx * off;
+      const toilet = /Toilet/i.test(name), side = toilet ? [-0.35, 0, 0.35] : [0];
+      // birkaç noktanın en yükseği: bank tahtalarının arasından yere, klozetin deliğinden içine düşmesin
+      const h = Math.max(...[0.1, 0.25, 0.4].flatMap(d => side.map(f => hAt(o, x + fx * depth * d - fz * width * f, z + fz * depth * d + fx * width * f))));
+      SLOTS.push({ k: 'sit', x, z, h, r, name, box: [b.min.x, b.min.z, b.max.x, b.max.z], label: toilet ? '🚽 Otur' : null });
+    }
+    else {
       for (const off of width > 0.6 ? [-0.36, 0.36] : [0]) {
         const x = cx + fx * 0.05 - fz * off, z = cz + fz * 0.05 + fx * off;
         SLOTS.push({ k: 'lie', x, z, h: hAt(o, x, z), r, name, box: [b.min.x, b.min.z, b.max.x, b.max.z] });
@@ -56,26 +63,56 @@ function buildSlots(scene) {
   }
 }
 
+// ---------------------------------------------------------------- hareketli oturma yeri (dönme dolap kabini vb.)
+// attachSeat(obj, { id, offset, r, label, exit }): obj'nin yerel uzayındaki 'offset' noktası oturak olur ve her karede onunla gider.
+// id her istemcide aynı olmalı: başkaları binen kişiyi bu id ile kabine bağlar.
+const MOVING = new Map(), _sv = new THREE.Vector3(), _se = new THREE.Euler(), _sq = new THREE.Quaternion();
+export function attachSeat(obj, { id, offset = [0, 0, 0], r = 0, label = '🎡 Bin', exit = null, k = 'sit' } = {}) {
+  if (!obj || !id) return null;
+  if (MOVING.has(id)) detachSeat(MOVING.get(id));
+  const s = { k, x: 0, z: 0, h: 0, r: 0, name: 'seat:' + id, id, obj, off: new THREE.Vector3(...offset), r0: r, label, moving: true, exit: exit && new THREE.Vector3(...exit) };
+  updSeat(s); SLOTS.push(s); MOVING.set(id, s);
+  return s;
+}
+export function detachSeat(s) {
+  if (!s) return;
+  const me = D?.getMe(); if (me?.pose?.s === s.id) standUp(me);
+  MOVING.delete(s.id); const i = SLOTS.indexOf(s); if (i >= 0) SLOTS.splice(i, 1);
+}
+function updSeat(s) {
+  s.obj.updateWorldMatrix(true, false);
+  s.obj.localToWorld(_sv.copy(s.off)); s.x = _sv.x; s.h = _sv.y; s.z = _sv.z;
+  s.r = s.r0 + _se.setFromQuaternion(s.obj.getWorldQuaternion(_sq), 'YXZ').y;
+  return s;
+}
+
 // ---------------------------------------------------------------- kendi oyuncun
 function setPose(me, pose, at, r) {
   me.poseFrom = me.pos.clone(); me.poseCur = me.pos.clone();
-  me.pose = pose; me.poseAt = at; me.poseR = r; me.poseExitT = 0;
-  D.send({ t: 'pose', k: pose.k, h: +pose.h.toFixed(3) });
+  me.pose = pose; me.poseAt = at; me.poseR = r; me.poseExitT = 0; me.poseOn = false; me.poseT = 0;
+  D.send({ t: 'pose', k: pose.k, h: +pose.h.toFixed(3), ...(pose.s && { s: pose.s }) });
+  rideExit(MOVING.get(pose.s)?.exit);
 }
+// 🎡 kabindeyken sayfa yenilenirse: havadan dolabın altına düşmesin, iniş yerinde başlasın (bu sekmeye özel)
+const RIDE_KEY = 'yh-ride-exit';
+function rideExit(exit) { try { exit ? sessionStorage.setItem(RIDE_KEY, JSON.stringify([exit.x, exit.y, exit.z])) : sessionStorage.removeItem(RIDE_KEY); } catch {} }
 export function standUp(me) {
   if (!me?.pose) return;
-  const k = me.pose.k; me.pose = null;
+  const k = me.pose.k, seat = me.pose.s && MOVING.get(me.pose.s); me.pose = null;
+  if (seat?.exit) me.poseFrom.copy(seat.exit); // dönme dolaptan iniş yerine
+  if (seat?.exit && me.pos.distanceTo(seat.exit) > 2) { me.pos.copy(seat.exit); me.poseCur.copy(seat.exit); } // yukarıdan: havada süzülmeden doğrudan platforma
+  rideExit(null);
   me.poseExitT = k === 'floor' ? 0 : EXIT_T; // sandalye / yataktan, oturmadan önce durduğun yere kalkarsın
   D.send({ t: 'pose', k: null });
 }
 export function clearPose(me) { // ışınlanınca: hemen bırak
   if (!me || !(me.pose || me.poseExitT > 0)) return;
-  const was = !!me.pose; me.pose = null; me.poseExitT = 0;
+  const was = !!me.pose; me.pose = null; me.poseExitT = 0; rideExit(null);
   if (was) D.send({ t: 'pose', k: null });
 }
 function takeSlot(me, s) {
   if (!me || !D.canAct() || me.pose) return;
-  setPose(me, { k: s.k, h: s.h }, new THREE.Vector3(s.x, s.h, s.z), s.r);
+  setPose(me, { k: s.k, h: s.h, ...(s.moving && { s: s.id }) }, new THREE.Vector3(s.x, s.h, s.z), s.r);
 }
 export function floorSit() {
   const me = D.getMe();
@@ -105,6 +142,9 @@ export function poseInput(me, moving) {
 export function poseHold(me, dt) {
   const av = me.avatar;
   if (me.pose && (me.hidden || me.fly || av.stunT > 0 || av.specialT > 0 || me.vy > 0.1)) standUp(me);
+  const seat = me.pose?.s && MOVING.get(me.pose.s);
+  if (me.pose?.s && !seat) standUp(me); // koltuk kaldırıldı
+  if (seat) { updSeat(seat); me.poseAt.set(seat.x, seat.h, seat.z); me.poseR = seat.r; if (me.poseOn || me.poseCur.distanceTo(me.poseAt) < 0.3 || (me.poseT += dt) > 0.5) { me.poseCur.copy(me.poseAt); me.poseOn = true; } } // bindikten sonra kabine yapışık: yavaş karede geride kalmasın
   if (me.pose) {
     me.poseCur.lerp(me.poseAt, Math.min(1, dt * 9));
     me.pos.copy(me.poseCur); me.vy = 0; me.grounded = true;
@@ -121,20 +161,21 @@ export function poseHold(me, dt) {
 export function poseAction(me) {
   if (me.pose) {
     if (me.cup && me.pose.k !== 'lie') return null;
-    return { btn: 'Kalk', text: '🧍 Kalk', act: () => standUp(me) };
+    return me.pose.s ? { btn: 'İn', text: '🧍 İn', act: () => standUp(me) } : { btn: 'Kalk', text: '🧍 Kalk', act: () => standUp(me) };
   }
   if (me.poseExitT > 0 || me.fly || !me.grounded) return null;
   const s = nearestSlot(me);
   if (!s) return null;
   return s.k === 'lie' ? { btn: 'Uzan', text: '🛏️ Yatağa uzan', act: () => takeSlot(me, s) }
-    : { btn: 'Otur', text: '🪑 Otur', act: () => takeSlot(me, s) };
+    : { btn: s.moving ? 'Bin' : 'Otur', text: s.label || '🪑 Otur', act: () => takeSlot(me, s) };
 }
 function nearestSlot(me) {
   let best = null, bd = 1.25;
   for (const s of SLOTS) {
     if (s.k === 'lie' && me.cup) continue;          // elinde kahveyle yatılmaz
-    if (me.pos.y > s.h + 0.5) continue;
-    const d = Math.hypot(me.pos.x - s.x, me.pos.z - s.z) - (s.k === 'lie' ? 0.45 : 0); // yatak geniş: kenarından uzanılır
+    if (s.moving) updSeat(s);
+    if (me.pos.y > s.h + 0.5 || me.pos.y < s.h - (s.moving ? 1.6 : 1.2)) continue; // ağaç evin altından balkondaki klozete oturulmaz
+    const d = Math.hypot(me.pos.x - s.x, me.pos.z - s.z) - (s.k === 'lie' ? 0.45 : s.moving ? 0.35 : 0); // yatak geniş: kenarından uzanılır
     if (d >= bd || taken(s)) continue;
     if (me.cup && s.box && edgeDist(me.pos, s.box) > 0.6) continue; // elinde kahve varken E önce "İç": oturmak için eşyanın dibine gel
     bd = d; best = s;
@@ -145,15 +186,20 @@ const edgeDist = (p, [x1, z1, x2, z2]) => Math.hypot(Math.max(x1 - p.x, 0, p.x -
 // Sayfa yenilenince / geri bağlanınca kayıtlı yer oturma noktası olabilir: oyuncu koltuğun içinde ayakta başlamasın, önüne konsun.
 let slotsReady = false;
 function unstick(me, p0) {
+  let ex = null; try { ex = JSON.parse(sessionStorage.getItem(RIDE_KEY)); } catch {} rideExit(null);
+  if (Array.isArray(ex) && !me.pose && Math.hypot(me.pos.x - p0.x, me.pos.z - p0.z) < 1.5) { me.pos.set(ex[0], ex[1], ex[2]); me.vy = 0; return; }
   if (me.pose || me.pos.distanceTo(p0) > 1.5) return; // bu arada yürüyüp gittiyse dokunma
   const s = SLOTS.find(s => s.box && edgeDist(p0, s.box) === 0 && p0.y <= s.h + 0.3);
   if (!s) return;
   const fx = Math.sin(s.r), fz = Math.cos(s.r), p = { x: s.x, z: s.z };
   for (let d = 0; d < 4 && edgeDist(p, s.box) < 0.45; d += 0.05) { p.x = s.x + fx * d; p.z = s.z + fz * d; }
-  me.pos.set(p.x, 0, p.z); me.vy = 0; me.r = s.r;
+  me.pos.set(p.x, p0.y, p.z); me.vy = 0; me.r = s.r; // oturak yüksekliğinden düşer: balkondaki klozetin önü balkonda kalır
 }
 function taken(s) {
-  for (const [, r] of D.remotes) if (r.avatar.poseWant && r.avatar.poseWant.k !== 'floor' && Math.hypot(r.target.x - s.x, r.target.z - s.z) < 0.4) return true;
+  for (const [, r] of D.remotes) {
+    const pw = r.avatar.poseWant; if (!pw || pw.k === 'floor') continue;
+    if (pw.s ? pw.s === s.id : !s.moving && Math.hypot(r.target.x - s.x, r.target.z - s.z) < 0.4) return true;
+  }
   return false;
 }
 export function copyPose(nu, old) { nu.poseWant = old.poseWant; nu.poseW = old.poseW; nu.poseK = old.poseK; nu.emoteT = old.emoteT; }
@@ -185,8 +231,8 @@ export function initPose(av, model) {
   if (!hips || [...legs, ...arms].some(l => !l.up || !l.mid || !l.end)) return;
   model.updateMatrixWorld(true);
   const hipH = (model.worldToLocal(legs[0].up.getWorldPosition(new THREE.Vector3())).y + model.worldToLocal(legs[1].up.getWorldPosition(new THREE.Vector3())).y) / 2;
-  av.poseRig = { hips, legs, arms }; av.hipH = hipH;
-  av.poseBones = [...legs, ...arms].flatMap(l => [l.up, l.mid, l.end, l.tip]).filter(Boolean);
+  av.poseRig = { hips, legs, arms }; av.hipH = hipH; av.poseHead = find(/Head$/);
+  av.poseBones = [...legs, ...arms].flatMap(l => [l.up, l.mid, l.end, l.tip]).concat(av.poseHead).filter(Boolean);
   av.poseSaved = av.poseBones.map(b => b.quaternion.clone());
 }
 // Duran karakterde animasyon kemikleri her karede yeniden yazmaz (değer değişmediyse three.js dokunmaz).
@@ -202,6 +248,8 @@ export function applyPose(av, dt, t) {
   const model = av.poseModel || av.model;
   if (!model) return;
   const want = av.specialT > 0 || av.stunT > 0 ? null : av.poseWant; // özel hareket ya da sersemleme: önce ayağa kalkar
+  const seat = !av.isMe && want?.s && MOVING.get(want.s);
+  if (seat) { updSeat(seat); av.root.position.set(seat.x, seat.h, seat.z); av.root.rotation.y = seat.r; } // başkası kabinde: kabinle birlikte
   if (want) av.poseK = want.k;
   av.poseW = (av.poseW || 0) + ((want ? 1 : 0) - (av.poseW || 0)) * Math.min(1, dt * POSE_SPEED);
   if (!want && av.poseW < 0.002) av.poseW = 0;
@@ -223,6 +271,10 @@ export function applyPose(av, dt, t) {
     av.label.position.y = 2.15 + (k === 'lie' ? -1.15 * w : dy);
     av.carryDy = dy; av.carryDz = k === 'lie' ? -0.35 * w : 0; // taşınan hediye: otururken başın üstünde, uzanırken göğsün üstünde
   } else { av.label.position.y = 2.15; av.carryDy = av.carryDz = 0; }
+  if (av.poseHead && isFood(av.cupKind) && av.sipT > 0) { // 🍰 çiğneme: ısırıktan sonra baş hafifçe sallanır
+    const u = 1 - av.sipT / BITE_DUR, c = u < 0.3 ? 0 : Math.sin(Math.PI * (u - 0.3) / 0.7);
+    av.poseHead.rotateX(Math.sin(t * 17) * 0.06 * c);
+  }
   if (w <= 0 && we <= 0) return;
   av.root.updateMatrixWorld(true);
   if (test) return testPose(av, w, we, k, t);

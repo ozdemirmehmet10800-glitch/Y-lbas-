@@ -56,7 +56,13 @@ Salonun batı duvarında "☕ KAFE" yazan bir kapı var. Yanına gidip **E** (te
 - Elinde kahve varken oturup **E** ile içebilirsin. Kahveyle yatağa uzanılmaz.
 - Oturanı, uzananı ve el sallayanı herkes görür.
 
-Bu hareketler animasyon dosyası değil, kodla yapılır (`public/anim.js`). Beş karakter de aynı iskelete sahip olduğu için oyun onların bacak ve kol kemiklerini büker; Aga'larda kol ve bacak parçaları döner. Oturma yerleri eşyaların şekline bakılarak kendiliğinden bulunur: adında Chair, Couch, Sofa, Stool, Bench ya da Bed geçen yeni bir eşya eklenirse ona da oturulur.
+Bu hareketler animasyon dosyası değil, kodla yapılır (`public/anim.js`). Beş karakter de aynı iskelete sahip olduğu için oyun onların bacak ve kol kemiklerini büker; Aga'larda kol ve bacak parçaları döner. Oturma yerleri eşyaların şekline bakılarak kendiliğinden bulunur: adında Chair, Couch, Sofa, Stool, Bench, Toilet ya da Bed geçen yeni bir eşya eklenirse ona da oturulur (klozette "🚽 Otur"). 1,2 metreden uzun banklara iki kişi yan yana oturur. Dönme dolap kabini gibi hareket eden oturma yerleri `attachSeat(nesne, { id, offset, exit })` ile eklenir; binen kişi kabinle birlikte gider, herkes onu kabinde görür. Yukarıdayken inen ya da kabinde sayfayı yenileyen kişi iniş yerinde (platformda) olur.
+- İsimler ve konuşma balonları duvarın, eşyanın ardından görünmez: saklanan oyuncunun yeri ele verilmez.
+
+## 🍰 Tatlılar ve içecekler
+- Kafedeki cam vitrinden (doğu duvarı) **E** ile salep, sıcak çikolata, baklava, lokum, zencefilli kurabiye ya da yılbaşı pastası alırsın; kahveler tezgâhta.
+- Elindeki tatlıyı **E** ile ısırık ısırık yersin (3 ısırık, her ısırıkta küçülür, karakter çiğner); içecekler 3 yudum. Otururken de olur, herkes görür.
+- Ürünler `public/food.js`'te. Yeni bir stant `registerFoodSpot({ x, z, y, items, zone })` ile eklenir; sunucu, alımı `server.js`'teki `SHOP_ZONES` bölgesine göre doğrular.
 
 ## 🎄 Yılbaşı dekoru
 Ev, kafe ve bahçe yeni eşyalarla süslendi:

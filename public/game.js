@@ -5,6 +5,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { initAudio, sfxOut, sfx, duck, updateAudio, stepSounds } from './sound.js'; // 🔊 ElevenLabs sesleri
 import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseInput, poseHold, poseAction, remoteEmote } from './anim.js'; // 🪑 oturma, uzanma, el sallama
+import { initFood, makeFood, foodAction, useLabel, doneText, bite, isFood } from './food.js'; // 🍰 tatlılar, içecekler
 import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
 import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
@@ -611,6 +612,7 @@ function aimBone(bone, from, to, w) { // kemiği, dünya yönü 'from' 'to'ya ba
   bone.updateMatrixWorld(true);
 }
 function makeCup(kind) { // tabanı y=0'da (kafe sahnesi daha önce çağırdığı için malzemeler fonksiyonda saklanır)
+  if (!COFFEES[kind]) return makeFood(kind) || makeCup('tk'); // 🍰 tatlı / diğer içecekler food.js'te
   const cupM = makeCup.m ||= { white: mat(0xffffff, { roughness: 0.35 }), coffee: mat(0x3b2314, { roughness: 0.2 }), foam: mat(0xf3e3c8, { roughness: 0.6 }),
     glass: new THREE.MeshStandardMaterial({ color: 0xdff1ff, transparent: true, opacity: 0.35, roughness: 0.1 }), latte: mat(0xc89b6d, { roughness: 0.5 }),
     sleeve: mat(0x8a5a2b), lid: mat(0x2b2b2b, { roughness: 0.5 }) };
@@ -733,7 +735,7 @@ class Avatar {
   }
   placeCup(wp, e) { // bardak dik durur, yudumda ağza doğru eğilir
     this.cupMesh.position.copy(this.root.worldToLocal(wp));
-    this.cupMesh.rotation.set(-e * 1.1, 0, 0);
+    this.cupMesh.rotation.set(-e * (this.cupMesh.userData.food ? 0.35 : 1.1), 0, 0); // 🍰 yiyecek az eğilir
     this.cupMesh.visible = true;
   }
   updateTail(dt) {
@@ -907,7 +909,7 @@ function makeBubble(text) {
   g.fillStyle = '#1a1a2e'; g.textAlign = 'center'; g.textBaseline = 'top';
   lines.forEach((l, i) => g.fillText(l, 256, 22 + i * 36));
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, toneMapped: false }));
-  sp.scale.set(1.5, 1.5 * cv.height / 512, 1); sp.renderOrder = 11; sp.center.set(0.5, 0); return sp;
+  sp.scale.set(1.5, 1.5 * cv.height / 512, 1); sp.renderOrder = -1; sp.material.depthTest = true; sp.material.depthWrite = false; sp.center.set(0.5, 0); return sp; // duvarın ardından görünmez (saklananı ele vermez); cam ve kardan önce çizilir
 }
 function makeLabel(text, isMe) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
@@ -915,7 +917,7 @@ function makeLabel(text, isMe) {
   g.fillStyle = isMe ? 'rgba(255,209,102,.9)' : 'rgba(0,0,0,.6)'; g.beginPath(); g.roundRect(8, 8, 240, 48, 20); g.fill();
   g.fillStyle = isMe ? '#222' : '#fff'; g.font = 'bold 28px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 33);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, toneMapped: false }));
-  sp.scale.set(1.2, 0.3, 1); sp.renderOrder = 10; return sp;
+  sp.scale.set(1.2, 0.3, 1); sp.renderOrder = -1; sp.material.depthTest = true; sp.material.depthWrite = false; return sp; // isim de duvarın / eşyanın ardından görünmez; cam ve kardan önce çizilir
 }
 
 // ---------------------------- Ağ ----------------------------
@@ -1002,8 +1004,9 @@ function interaction() {
     return { btn: 'Aç', text: '🔦 Gizli kapağı aç', act: () => { teleport([LADDER.x, 0, LADDER.z + 0.9], 0, true); sfx('trapdoor') || beep(150, 0.3, 'square', 0, 0.06); } };
   if (inBasementP(me.pos) && Math.hypot(me.pos.x - LADDER.x, me.pos.z - LADDER.z) < 1.1)
     return { btn: 'Çık', text: '🪜 Merdivenden yukarı çık', act: () => { teleport([TRAPDOOR.x - 0.4, 0, TRAPDOOR.z + 1.0], Math.PI, true); sfx('trapdoor', { vol: 0.7, rate: 1.1 }); } };
+  const fa = foodAction(me); if (fa) return fa; // 🍰 tatlı / içecek al
   const pa = poseAction(me); if (pa) return pa; // 🪑 otur / uzan / kalk
-  if (me.cup && !(me.avatar.sipT > 0)) return { btn: 'İç', text: `☕ ${COFFEES[me.cup]?.name || 'Kahve'} iç (${SIPS - (me.sips || 0)} yudum)`, act: sipCoffee };
+  if (me.cup && !(me.avatar.sipT > 0)) return { ...useLabel(me.cup, SIPS - (me.sips || 0)), act: sipCoffee }; // 🍰 iç / ye
   if (feat.yard && feat.snow && inYardP(me.pos)) return { btn: '❄️', text: null, act: throwSnow };
   return null;
 }
@@ -1200,8 +1203,8 @@ function onFx(m) {
     feed(m.text); if (m.id === myId) sfx('pickup', { rate: 0.85, vol: 0.7 }) || beep(660, 0.1, 'sine');
   } else if (m.kind === 'sip') {
     const av = m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar;
-    if (av) av.sip();
-    if (m.id === myId) { sfx('sip', { at: 0.5, vol: 0.7 }) || beep(260, 0.3, 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed('☕ Kahven bitti. Kafeden yenisini alabilirsin.'), SIP_DUR * 1000); }
+    if (av) { av.sip(); bite(av); } // 🍰 ısırınca küçülür
+    if (m.id === myId) { const k = me.cup; sfx(isFood(k) ? 'eat' : 'sip', { at: 0.5, vol: 0.7 }) || beep(isFood(k) ? 420 : 260, isFood(k) ? 0.08 : 0.3, isFood(k) ? 'square' : 'sine', 0.5, 0.05); if (m.last) setTimeout(() => feed(doneText(k)), SIP_DUR * 1000); } // 🍰
   } else if (m.kind === 'feat') {
     feed(m.text); sfx('feat', { rate: m.on ? 1 : 0.85 }) || beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
@@ -1534,6 +1537,7 @@ function tick() {
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
+initFood({ scene, send, CAFE, colliders }); // 🍰 kafede tatlı vitrini, ürün noktaları
 initAnim({ scene, propLoads, send, remotes, getMe: () => me, isJoined: () => joined, canAct }); // 🪑 oturma, uzanma, el sallama
 initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
 tick();
