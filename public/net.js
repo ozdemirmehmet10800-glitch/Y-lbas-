@@ -7,7 +7,11 @@
 //   * Sunucu yeniden başladı (Render'da yeni sürüm): son bilinen durum (yer, puan, kılık, açık özellikler) gönderilir,
 //     sunucu ilk 5 dk içinde makul sınırlarla kabul eder.
 // - Sayfa yenilenirse lobiye düşmeden kaldığı yerden devam eder; sekme kapatılıp açılırsa lobide aynı karakter seçilince puanı geri gelir.
-// - Sunucunun istemci dosyaları değiştiyse (server.js VER) "Yeni sürüm var" şeridi çıkar; kendiliğinden yenilemez, tıklayınca yeniler.
+// - Sunucunun istemci dosyaları değiştiyse (server.js VER) sayfa kendini bir kez yeniler ve yenilemede-geri-dönme yoluyla kaldığı yerden sürer.
+//   Aynı sürüm için ikinci kez (ya da 1 dk içinde yeniden) yenilemez: o zaman "Yeni sürüm var" şeridi çıkar, tıklayınca yeniler.
+// - join / resume'da v: PROTO gönderir: sunucu bu bağlantıya yeni formları / fx'leri yollar (göndermeyen eski sayfaya süzülmüş hâli gider, server.js forOld).
+const PROTO = 2;                      // server.js PROTO ile aynı
+const VER_KEY = 'yh-verload';         // sessionStorage: { v, at } son kendiliğinden yenileme (döngü koruması)
 const TAB_KEY = 'yh-char';            // sessionStorage: bu sekmede oynanan karakter
 const recKey = c => `yh-c${c}`;       // localStorage: karakter başına { token, p, score, form, feat, at }
 const FRESH_MS = 10 * 60000;          // bundan eski kayıttaki puan/yer sunucuya önerilmez
@@ -61,6 +65,7 @@ export class ReconnectingSocket extends EventTarget {
     if (typeof data === 'string' && !this.inGame && data.includes('"join"')) {
       let m; try { m = JSON.parse(data); } catch {}
       if (m?.t === 'join') {
+        data = JSON.stringify({ ...m, v: PROTO });
         if (!this.ready()) { this.queuedJoin = data; return; }
         const rec = loadRec(Number(m.char));
         if (rec?.token) { this.char = Number(m.char); this.rec = rec; this.begin('lobby', data); return; } // bu tarayıcıda bu karakterle oynanmıştı
@@ -100,7 +105,7 @@ export class ReconnectingSocket extends EventTarget {
   sendResume() {
     if (this.sock?.readyState !== 1) return;
     const r = this.rec || {}, fresh = Date.now() - (r.at || 0) < FRESH_MS;
-    this.sock.send(JSON.stringify({ t: 'resume', token: r.token, char: this.char, reload: this.mode !== 'reconnect',
+    this.sock.send(JSON.stringify({ t: 'resume', v: PROTO, token: r.token, char: this.char, reload: this.mode !== 'reconnect',
       ...(fresh && { p: r.p, score: r.score, form: r.form, board: r.board, cup: r.cup, sips: r.sips }), ...(fresh && this.mode !== 'lobby' && { feat: r.feat }),
       ...(this.mode === 'reconnect' && { pose: r.pose }) })); // poz yalnızca aynı sayfada (sayfa yenilenince oyuncu ayakta başlar)
     clearTimeout(this.resumeT); // eski sunucu 'resume' bilmiyorsa sonsuza dek beklemeyelim
@@ -124,9 +129,11 @@ export class ReconnectingSocket extends EventTarget {
     if (force || Date.now() - this.savedAt > 2000) { this.savedAt = this.rec.at = Date.now(); store(localStorage, recKey(this.char), this.rec); }
   }
   receive(raw) {
+    if (this.reloading) return; // 🆕 sayfa yenileniyor: oyuna bir şey gitmesin
     let m; try { m = JSON.parse(raw); } catch { return this.deliver(raw); }
     if (m.t === 'hello') {
-      if (m.ver) { if (this.ver && m.ver !== this.ver) this.showUpdate(); this.ver ||= m.ver; }
+      if (m.ver) { if (this.ver && m.ver !== this.ver && !this.autoReload(m.ver)) this.showUpdate(); this.ver ||= m.ver; }
+      if (this.reloading) return;
       if (this.resuming || this.inGame) { this.heldHello = m; return; } // yeniden bağlanırken verilen geçici kimlik oyuna gitmez
       this.myId = m.id;
     } else if (m.t === 'held') { this.heldIds = new Set(m.ids); return; }
@@ -184,6 +191,16 @@ export class ReconnectingSocket extends EventTarget {
       this.closed = true; setTimeout(reload, 150);
     };
     box.appendChild(b);
+  }
+  autoReload(v) { // 🆕 yeni sürüm: bir kez kendiliğinden yenile; kayıt (yer, puan, kılık) önce yazılır, yenilenen sayfa 'reload' yoluyla geri döner
+    let last = null; try { last = JSON.parse(load(sessionStorage, VER_KEY)); } catch {}
+    if (last && (last.v === v || Date.now() - (last.at || 0) < 60000)) return false; // aynı sürüm için bir kez; iki sunucu arasında gidip gelirse döngüye girmesin
+    store(sessionStorage, VER_KEY, { v, at: Date.now() });
+    this.save(true);
+    this.reloading = this.closed = true; clearTimeout(this.timer); clearTimeout(this.resumeT); // oyun artık bir şey göndermesin
+    banner('🆕 Oyunun yeni sürümü geldi, sayfa yenileniyor…', { color: '#1b6e64ee' });
+    setTimeout(reload, 400);
+    return true;
   }
   showUpdate() {
     banner('🆕 Oyunun yeni sürümü var. Uygun bir anda yenilemek için buraya tıkla.', { click: reload, color: '#1b6e64ee' });

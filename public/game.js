@@ -8,8 +8,11 @@ import { initAnim, initPose, applyPose, restorePose, copyPose, clearPose, poseIn
 import { initFood, makeFood, foodAction, useLabel, doneText, bite, isFood } from './food.js'; // 🍰 tatlılar, içecekler
 import { updateFireworks, startCountdown } from './fireworks.js'; // 🎆 havai fişek + 🎉 yılbaşı geri sayımı
 import { initLuna, updateLuna, lunaAction, inLunaP, LUNA, lunaClock } from './lunapark.js'; // 🎡 lunapark (otobüsle gidilir)
+import { initRaid, raidHide } from './raid.js'; // 👹 Uzun Adam Baskını (etkinlik çatısına kendisi kaydolur)
+import { initEvents, onEvent, updateEvents } from './events.js'; // 🎪 admin etkinlikleri (hediye yağmuru, fırtına, parti, altın av)
 import { ReconnectingSocket } from './net.js'; // 🔌 kopunca kendiliğinden yeniden bağlanır, puan/yer/karakter korunur
 import { initSnowman, snowmanAction } from './snowman.js'; // ⛄ kar topla, kardan adam yap
+import { initAdminX } from './adminx.js'; // 👑 röntgen, ışınlan, görünmezlik; 🌍 herkes için bahçe / bodrum (⚙️ panelinde)
 import { addDecor } from './props.js'; // 🎄 yılbaşı dekoru: yeni eşyalar ve süsler
 import { initQuality, qualityAA } from './quality.js'; // ⚙️ görüntü kalitesi, FPS göstergesi, hızlandırmalar
 import { addYard2, forestSpot, YARD } from './yard2.js'; // 🏡 çatı, ağaç ev, çardak, otobüs durağı, köy (bahçe genişledi)
@@ -19,9 +22,11 @@ import { addYard2, forestSpot, YARD } from './yard2.js'; // 🏡 çatı, ağaç 
 // (Running / Walking + 1 özel animasyon içeren Meshy rigli GLB önerilir.)
 // ------------------------------------------------------------------
 const CHARS = {
-  1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme. T ile Lee Sin\'e dönüşür 🥋' },
-  2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı. T ile Ahri\'ye dönüşür 🦊' },
-  3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi' },
+  1: { name: 'Enes', icon: '🧑', file: '/models/karakter1.glb', special: 'Uçan Tekme', desc: 'Hızlı ve atak. Özel hareketi: Uçan Tekme. T ile Lee Sin\'e ya da Buz Kurdu\'na dönüşür 🥋🐺' },
+  2: { name: 'Serenay', icon: '👩🏾', file: '/models/karakter2.glb', special: 'Dans', desc: 'Neşeli dansçı. Özel hareketi: Shake It Off dansı. T ile Ahri\'ye ya da Kızıl Kitsune\'ye dönüşür 🦊' },
+  3: { name: 'Berkay', icon: '🧔', file: '/models/karakter3.glb', special: 'Çekiç Darbesi', specialClip: 'hammer', desc: 'Güçlü ve havalı. Özel hareketi: Çekiç Darbesi. T ile Kızıl Gölge\'ye ya da Altın Geyik\'e dönüşür 🥷🦌',
+    // 🎬 T panelindeki Animasyonlar (yalnızca Berkay / Aga1, EMOTE_CHARS): [dosyadaki klip adı, panelde adı, simge]; sunucuda ANIMS ile aynı
+    emotes: [['Angry_Stomp', 'Öfkeli Tepinme', '😤'], ['Hand_on_Hip_Gesture', 'Eli Belinde', '💁'], ['Proud_Strut', 'Gururlu Yürüyüş', '😎']] },
   // Dönüşümler lobide seçilmez: Serenay T tuşuyla Ahri'ye, Enes Lee Sin'e dönüşür
   4: { name: 'Ahri', icon: '🦊', dat: "Ahri'ye", file: '/models/karakter4.glb', special: 'Kuyruk Savurma', specialSpin: true },
   5: { name: 'Lee Sin', icon: '🥋', dat: "Lee Sin'e", file: '/models/karakter5.glb', special: 'Sıçrayış' },
@@ -29,16 +34,49 @@ const CHARS = {
   6: { name: 'Aga1', icon: '🟠', color: 0xd97757, special: 'Test Döngüsü' },
   7: { name: 'Aga2', icon: '🟢', color: 0x3fa66b, special: 'Test Döngüsü' },
   8: { name: 'Aga3', icon: '🟣', color: 0x8e6ad8, special: 'Test Döngüsü' },
+  // 🎭 Yeni dönüşümler (T tuşu / 🎭 butonu panel açar; kim neye: FORMS_OF). 9 (Azrail) ve 12 (Gece Muhafızı) kaldırıldı; numaralar boş kalır.
+  // move: 'quad' = B1'in iskeletli dört ayaklıları (idle / walk / run / special klipleri; oturma / uzanma poseMover'da).
+  // Kızıl Kitsune (Serenay): çevik, yüksek zıplar (~1,6 m), F = 🔥 Tilki Ateşi. Buz Kurdu (Enes): en hızlı, alçak zıplar, F = 🐾 atılış
+  // clipTS: kliplerin adımı kısa, oyundaki hıza göre hızlandırılır
+  // (ayakları tam oturtmak 4–6 kat ister, o da tuhaf görünür; gerçek dört ayaklı adım sıklığına yakın tutuldu)
+  10: { name: 'Kızıl Kitsune', icon: '🦊', dat: "Kızıl Kitsune'ye", file: '/models/kitsune.glb', special: 'Tilki Ateşi', specialClip: 'special', move: 'quad', speed: 1.15, jump: 7.0, clipTS: { walk: 1.7, run: 1.6 } },
+  11: { name: 'Buz Kurdu', icon: '🐺', dat: "Buz Kurdu'na", file: '/models/kurt.glb', special: 'Pençe Atılışı', specialClip: 'special', move: 'quad', speed: 1.35, jump: 4.6, clipTS: { walk: 1.9, run: 1.8 } },
+  // Berkay'a özel (B1'in iskeletli dosyaları). Kızıl Gölge: iskeletli insan, Ahri / Lee Sin gibi normal yol, normal F özel hareketi.
+  // carryUp: taşınan hediye bu kadar yukarıda (boyu 1,905 m; hediye 1,95'te başlayınca koşarken kapüşona değiyordu)
+  13: { name: 'Kızıl Gölge', icon: '🥷', dat: "Kızıl Gölge'ye", file: '/models/golge.glb', special: 'Gölge Darbesi', idleClip: 'idle', carryUp: 0.1 },
+  // Altın Geyik: en yüksek zıplayan form (~2 m), koşu ×1,25. F dururken 🦌 Kükreme (Uzun Adam donar), koşarken Boynuz Hamlesi.
+  // oneShots: dosyada bu adlarla klip varsa bir kez oynar (jump / land zıplarken, ram / charge / roar F'de).
+  // clipSpan: klibin kullanılan parçası [baş, son] sn. jump: çömelme atlanır, havada kalışı 1,03 sn'lik zıplamaya yayılır (clipTS 0,7);
+  // land: klibin başındaki kendi sıçraması atlanır, yere değiş + toparlanma; charge: başını eğip büyü toplar, doğrulma kısmı yerine kükreme gelir
+  14: { name: 'Altın Geyik', icon: '🦌', dat: "Altın Geyik'e", file: '/models/geyik.glb', special: 'Kükreme', specialClip: 'roar', move: 'quad', speed: 1.25, jump: 7.75,
+    clipTS: { walk: 1.6, run: 1.6, jump: 0.7, land: 1.2 }, oneShots: ['jump', 'land', 'ram', 'charge', 'roar'], clipSpan: { jump: [0.3, 1.02], land: [0.8, 1.53], charge: [0, 1.9] },
+    emotes: [['roar', 'Kükreme', '🦌'], ['charge', 'Büyü Toplama', '✨'], ['ram', 'Boynuz Hamlesi', '💥'], ['jump', 'Zıplama', '⬆️']] }, // 🎬 klipler bütünüyle, yalnızca görüntü (etki F'de)
 };
+const EMOTE_CHARS = [3, 6]; // 🎬 T panelinde Animasyonlar bölümü: Berkay ve test için Aga1 (Aga1 Berkay kılığında ya da Geyik'ken görür)
 const TEST_CHARS = [6, 7, 8];
-const FORM_OF = { 1: 5, 2: 4 }; // hangi karakter neye dönüşebilir
+const FORM_OF = { 1: 5, 2: 4 }; // eski T dönüşümü (sunucuda hâlâ duruyor; istemci artık paneli açar)
+// 🎭 Dönüşüm paneli (T / 🎭): kim neye dönüşebilir — sunucudaki FORMS_OF ile aynı olmalı.
+// Test: Aga1 = Berkay yerine, Aga2 = Serenay yerine (yalnızca Kitsune), Aga3 = Enes yerine (yalnızca Buz Kurdu)
+// Kitsune yalnızca Serenay'ın, Buz Kurdu yalnızca Enes'in. Berkay'ın listesi tek satır; sıra = paneldeki sıra
+const BERKAY_FORMS = [13, 14];
+const FORMS_OF = { 1: [5, 11], 2: [4, 10], 3: BERKAY_FORMS, 6: BERKAY_FORMS, 7: [10], 8: [11] };
+// Forma özel F yetenekleri (sunucuda ABIL): bekleme süreleri sunucuyla aynı. speed / jump: yürüme-koşu çarpanı ve zıplama hızı
+const ABILITY = {
+  10: { k: 'foxfire', name: 'Tilki Ateşi', icon: '🔥', cd: 20, ms: 12000 }, // yakındakileri sersemletir + 12 sn görünmez (bekleme başlangıçtan)
+  11: { k: 'pounce', name: 'Pençe Atılışı', icon: '🐾', cd: 8, dist: 6, dashT: 0.5 },
+  // 🦌 iki hareket aynı beklemeyi paylaşır. roar: 0,8 sn büyü toplar + 1,3 sn şahlanıp kükrer (bu sürece yürüyemez).
+  // Etki şahlanmanın tepesinde: sunucudaki roarDelay 1300 ms = chargeT + roar klibinin tepesi. ram: 3 m'yi 0,3 sn'de alır, klip (animT) toparlanmaya kadar
+  14: { k: 'deer', name: 'Kükreme', icon: '🦌', cd: 25, roar: { chargeT: 0.8, roarT: 1.3 }, ram: { dist: 3, dashT: 0.3, animT: 0.55 } },
+};
 // Bahçe + Uzun Adam kovalaması, kartopu, saklambaç ve gizli bodrum: adminler (Berkay, Aga1) 👑 panelinden açar/kapatır.
 // Açık/kapalı bilgisi sunucudan gelir (snapshot.feat).
 const feat = { yard: false, snow: false, hs: false, cellar: false, fireworks: false };
 const ADMINS = [3, 6]; // Berkay + Aga1 (Claude'un test karakteri)
 const LOOK_CHAR = 6;   // 🧪 Aga1 admin panelinden Enes/Serenay/Berkay/Ahri/Lee Sin kılığına girer (karakter güncellemesi testi)
 // Görünen ad: dönüşmüşse yeni adı; kılığa girmiş test karakteri "Aga1 (Enes)" diye görünür, gerçek Enes'le karışmasın
-const lookName = p => (p.form ? (TEST_CHARS.includes(p.char) ? `${p.name} (${CHARS[p.form].name})` : CHARS[p.form].name) : p.name);
+// Bu sayfanın tanımadığı form (sunucu daha yeni, sayfa yenilenmemiş) kendi hâli gibi görünür; yoksa her anlık görüntüde çökerdi
+const formOf = p => (CHARS[p.form] ? p.form : 0);
+const lookName = p => (formOf(p) ? (TEST_CHARS.includes(p.char) ? `${p.name} (${CHARS[p.form].name})` : CHARS[p.form].name) : p.name);
 const FLY_V = 5, FLY_MAX = 25; // admin uçuşu: dikey hız, en fazla yükseklik
 const TREE = new THREE.Vector3(-7.5, 0, -4.5);
 const WALK = 2.6, RUN = 5.0, RADIUS = 0.35, JUMP_V = 5.8, GRAVITY = 15; // zıplama ~1.1 m: mutfak tezgâhına (1.15) yetişir
@@ -596,10 +634,9 @@ const loader = new GLTFLoader();
 const gltfCache = {};
 async function loadChar(c) {
   const file = c === 3 && !lastSnap?.hasChar3 ? CHARS[1].file : CHARS[c].file;
-  if (!gltfCache[file]) gltfCache[file] = loader.loadAsync(file).catch(() => null);
+  if (!gltfCache[file]) gltfCache[file] = loader.loadAsync(file).catch(() => { delete gltfCache[file]; return null; }); // 🎭 dosya sonradan gelirse yeniden denensin
   return gltfCache[file];
 }
-
 const _tq1 = new THREE.Quaternion(), _tq2 = new THREE.Quaternion(), _tq3 = new THREE.Quaternion(), _tq4 = new THREE.Quaternion();
 const _tv1 = new THREE.Vector3(), _tv2 = new THREE.Vector3(), _tv3 = new THREE.Vector3();
 // ☕ Kahve içme: model dosyasında animasyon yok, kol kodla (iki kemikli IK) kaldırılır. Bütün karakterler aynı iskelette
@@ -639,9 +676,9 @@ function makeCup(kind) { // tabanı y=0'da (kafe sahnesi daha önce çağırdı�
   return g;
 }
 class Avatar {
-  constructor(char, name, isMe) {
+  constructor(char, name, isMe, fallback = null) { // fallback: bu modelin dosyası yoksa yerine çizilecek karakter (🎭 form → kendi hâli)
     this.char = char; this.isMe = isMe; this.root = new THREE.Group(); scene.add(this.root);
-    this.mixer = null; this.actions = {}; this.cur = null; this.fallback = null;
+    this.mixer = null; this.actions = {}; this.cur = null; this.fallback = fallback;
     this.animName = 'idle'; this.specialT = 0; this.stunT = 0;
     this.cupW = 0; this.sipT = 0; this.cupKind = null; this.cupWant = null; // ☕
     this.label = makeLabel(name, isMe); this.label.position.y = 2.15; this.root.add(this.label);
@@ -649,24 +686,47 @@ class Avatar {
     this.ready = this.load();
   }
   async load() {
-    if (CHARS[this.char].color) return this.buildTest(CHARS[this.char].color); // 🧪 Aga1-3
+    const ch = CHARS[this.char];
+    if (ch.color) return this.buildTest(ch.color); // 🧪 Aga1-3
     const gltf = await loadChar(this.char);
-    if (!gltf) return;
+    if (!gltf) { // 🎭 dosya yok / yüklenemedi: başkası bu formdaysa kendi hâli görünür, dönüşümde eski görünüş kalır (swapAvatar)
+      if (this.fallback != null && this.fallback !== this.char) { this.char = this.fallback; this.fallback = null; return this.load(); }
+      this.failed = true; return;
+    }
     const model = SkeletonUtils.clone(gltf.scene);
     model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
-    this.root.add(model);
-    this.mixer = new THREE.AnimationMixer(model);
+    if (ABILITY[this.char]?.k === 'foxfire') this.initGhost(model); // 🔥 görünmezlik için kendi malzemeleri
     const clips = gltf.animations;
+    // 🎭 Dört ayaklı dönüşümler (B1: kitsune / kurt / geyik.glb): klipler aşağıda, oturma / uzanma poseMover'da.
+    // Dosyada klip yoksa model kıpırdamadan durur (eski kodla sallanma yolu kaldırıldı; bütün formların klipleri var).
+    if (ch.move) { this.buildMover(model, clips.length > 0); if (!clips.length) return; }
+    else this.root.add(model);
+    this.mixer = new THREE.AnimationMixer(model);
     const find = k => clips.find(a => a.name.toLowerCase().includes(k));
-    const walk = find('walk'), run = find('run');
-    const sk = CHARS[this.char].specialClip;
-    const special = (sk && find(sk)) || clips.find(a => a !== walk && a !== run);
+    const walk = find('walk'), run = find('run'), idleC = ch.move || ch.idleClip ? find(ch.idleClip || 'idle') : null; // idle klibi yalnızca yeni formlarda (eskiler bozulmasın)
+    const sk = ch.specialClip;
+    const special = (sk && find(sk)) || clips.find(a => a !== walk && a !== run && a !== idleC);
     if (walk) this.actions.walk = this.mixer.clipAction(walk);
     if (run) this.actions.run = this.mixer.clipAction(run);
     else if (walk) { const a = this.mixer.clipAction(walk.clone()); a.timeScale = 1.7; this.actions.run = a; } // koşu animasyonu yoksa hızlı yürüyüş
     if (special) { const a = this.mixer.clipAction(special); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.actions.special = a; this.specialDur = special.duration; }
-    if (walk) { const idle = this.mixer.clipAction(walk.clone()); idle.timeScale = 0; this.actions.idle = idle; }
-    if (CHARS[this.char].specialSpin) this.specialDur = 1.0;
+    if (idleC) this.actions.idle = this.mixer.clipAction(idleC);
+    else if (walk) { const idle = this.mixer.clipAction(walk.clone()); idle.timeScale = 0; this.actions.idle = idle; }
+    if (ch.specialSpin) this.specialDur = 1.0;
+    if (ch.move) { // özel hareket süresi oyundan gelir (atılış 0,75 sn); klip bu süreye sığdırılır
+      const d = this.moverDur; if (special) this.actions.special.timeScale = special.duration / d; this.specialDur = d;
+      for (const n of ch.oneShots || []) { // 🦌 adıyla bir kez oynayan klipler (tam ad: 'run' ile 'ram' karışmasın)
+        const c = clips.find(a => a.name.toLowerCase() === n);
+        if (c && !this.actions[n]) { const a = this.mixer.clipAction(c); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.actions[n] = a; }
+      }
+      for (const k in ch.clipTS || {}) if (this.actions[k] && clips.includes(this.actions[k].getClip())) this.actions[k].timeScale = ch.clipTS[k];
+      this.span = ch.clipSpan || null;
+      for (const k of ['sit', 'lie']) { const c = clips.find(a => a.name.toLowerCase() === k); if (c) (this.poseActs ||= {})[k] = this.mixer.clipAction(c); } // 🪑 B1'in oturma / uzanma klipleri (döngülü duruş)
+      if (this.poseActs) this.measurePoses(model);
+      this.initEmotes(clips);
+      return this.play(this.animName, true); // dört ayaklıda kahve kolu / insan oturuşu yok: poseMover
+    }
+    this.initEmotes(clips);
     // Kuyruk kemikleri (Tail_01, Tail_02...) varsa kodla sallanır
     const tail = [];
     model.traverse(o => { if (o.isBone && /^Tail_\d+$/.test(o.name)) tail.push(o); });
@@ -767,15 +827,66 @@ class Avatar {
       b.quaternion.copy(_tq3).multiply(_tq4).multiply(rest);
     });
   }
+  // 🎬 T panelinden tetiklenen klipler (CHARS.emotes). Klibin kopyası: F'de / zıplamada aynı klibe verilen hız ve parça burayı etkilemesin.
+  initEmotes(clips) {
+    this.emoteActs = {};
+    for (const [n] of CHARS[this.char].emotes || []) {
+      const c = clips.find(a => a.name === n);
+      if (c) { const a = this.mixer.clipAction(c.clone()); a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; this.emoteActs[n] = a; }
+    }
+  }
+  // Yalnızca görüntü: oyuncu kilitlenmez. Durdukça sürer; yürüyünce, zıplayınca (Geyik), F'de, sersemleyince, oturunca kesilir.
+  trigger(n) {
+    const a = this.emoteActs?.[n];
+    if (!a || this.poseW > 0.05 || this.specialT > 0 || this.castT > 0 || this.stunT > 0) return false;
+    this.seqQ = null; this.trigT = a.getClip().duration - 0.15;
+    a.reset(); a.setEffectiveWeight(1).fadeIn(0.2).play();
+    if (this.cur && this.cur !== a) this.cur.fadeOut(0.2);
+    this.cur = a; this.animName = 'trig';
+    return true;
+  }
   play(name, force) {
+    if (this.castT > 0 && name !== 'special') { this.castWant = name; return; } // 🔥 cast klibi bitene kadar yürüme / koşu bekler
+    if (this.trigT > 0) { if (name === 'idle' && !force) return; this.trigT = 0; } // 🎬 tetiklenen klip: durdukça sürer, başka her hareket keser
+    if (this.poseClip) { this.animName = name; return; } // 🪑 sit / lie klibi sürerken: hareket hatırlanır, kalkınca o oynar (poseClips)
+    this.seqQ = null; // 🦌 sıralı klipler (Kükreme) yarıda kalır
     if (!force && name === this.animName) return;
     this.animName = name;
     const a = this.actions[name] || this.actions.idle; if (!a) return;
     if (a === this.cur && !force) return;
     a.reset(); if (name === 'idle') a.time = 0;
+    if (this.span?.[name]) a.time = this.span[name][0]; // 🦌 klibin kullanılan parçasından başla
     a.setEffectiveWeight(1).fadeIn(0.2).play();
     if (this.cur && this.cur !== a) this.cur.fadeOut(0.2);
     this.cur = a;
+  }
+  // 🔥 Kilitlemeden oynayan özel klip (Kitsune'nin Tilki Ateşi): oyuncu yürümeye devam eder, yalnızca görüntü.
+  // Klip dönüşü kendi içinde yapar (root kemiği); kod ayrıca döndürmez. Otururken / uzanırken oynamaz.
+  cast() {
+    const a = this.actions.special;
+    if (!a || !this.rigged || this.poseW > 0.05) return false;
+    this.trigT = 0;
+    this.castWant = ['special', 'trig'].includes(this.animName) ? 'idle' : this.animName;
+    this.castT = a.getClip().duration / (a.timeScale || 1);
+    a.reset(); a.setEffectiveWeight(1).fadeIn(0.12).play();
+    if (this.cur && this.cur !== a) this.cur.fadeOut(0.12);
+    this.cur = a; this.animName = 'special';
+    return true;
+  }
+  // 🦌 Adıyla klipleri sırayla oynatır, her birini verilen süreye sığdırır: [['charge', 0.8], ['roar', 1.0]].
+  // Dosyada olmayan klip atlanır; hiçbiri yoksa false (o zaman updateMover'daki kod hareketi oynar). Süreyi çağıran specialT ile tutar.
+  seq(steps) {
+    this.seqQ = this.rigged ? steps.filter(([n]) => this.actions[n]) : [];
+    if (!this.seqQ.length) { this.seqQ = null; return false; }
+    this.trigT = 0; this.seqT = 0; this.nextSeq(); return true;
+  }
+  nextSeq() {
+    const s = this.seqQ?.shift(); if (!s) { this.seqQ = null; return; }
+    const a = this.actions[s[0]], [st, en] = this.span?.[s[0]] || [0, a.getClip().duration]; this.seqT = s[1];
+    a.timeScale = (en - st) / s[1]; // klibin kullanılan parçası verilen süreye sığar
+    a.reset(); a.time = st; a.setEffectiveWeight(1).fadeIn(0.12).play();
+    if (this.cur && this.cur !== a) this.cur.fadeOut(0.12);
+    this.cur = a; this.animName = 'special';
   }
   setCarry(color, gold) {
     if (color === this.carryColor) return;
@@ -819,32 +930,115 @@ class Avatar {
     this.model.rotation.y = sp >= 0 ? sp * Math.PI * 2 : 0;
     this.model.position.y = sp >= 0 ? Math.sin(sp * Math.PI) * 0.6 : k ? Math.abs(Math.sin(this.walkPh)) * 0.05 * k : (Math.sin(t * 2) + 1) * 0.01;
   }
+  // 🎭 İskeletli dört ayaklılar (Kitsune, Kurt, Geyik). root > model (oturma / uzanma: poseMover) > body (V sevinci, sersemleme) > sahne.
+  // Yürüyüş, koşu ve özel hareketi klipler yapar. Dosyada klip yoksa model kıpırdamadan durur (çökmez).
+  buildMover(scn, rigged = false) {
+    scn.updateMatrixWorld(true); // boy: daha bir yere bağlanmadan (oyuncunun dönüşünden bağımsız); iskeletlide bağ duruşu
+    scn.traverse(o => o.isSkinnedMesh && o.skeleton.update()); // kemik matrisleri hazır olmazsa kutu sıfır çıkar
+    this.size = new THREE.Box3().setFromObject(scn).getSize(new THREE.Vector3());
+    const model = new THREE.Group(), body = new THREE.Group();
+    body.add(scn); model.add(body); this.root.add(model);
+    this.model = model; this.body = body; this.rigged = rigged;
+    // özel hareket süresi yetenekten: atılış = atılma 0,5 + pençe atıp inme payı 0,25 sn; 🦌 kükreme = büyü toplama + şahlanma; Kitsune 1 sn
+    const ab = ABILITY[this.char];
+    this.specialDur = this.moverDur = ab?.k === 'pounce' ? ab.dashT + 0.25 : ab?.k === 'deer' ? ab.roar.chargeT + ab.roar.roarT : 1.0;
+  }
+  // 🔥 Tilki Ateşi: görünmezlik. Bu avatarın malzemeleri kopyalanır (aynı modeli kullanan başka oyuncu etkilenmesin).
+  initGhost(model) {
+    const seen = new Map(), one = m => { if (!seen.has(m)) seen.set(m, m.clone()); return seen.get(m); };
+    this.ghostMeshes = [];
+    model.traverse(o => { if (o.isMesh) { this.ghostMeshes.push(o); o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material); } });
+    this.ghostMats = [...seen.values()]; this.ghost = 1; this.wasInvis = false;
+  }
+  updateGhost(dt) { // başkalarında tamamen kaybolur (gölgesi de), kendinde yarı saydam; başlarken / biterken tilki ateşi saçılır
+    if (!this.ghostMats) return;
+    if (!!this.invis !== this.wasInvis) { if (this.root.parent) poof(this.root.position, { n: 55, y: 0.7, speed: 1.8, color: 0xff5a1f, size: 0.13 }); this.wasInvis = !!this.invis; }
+    const want = this.invis ? (this.isMe ? 0.3 : 0) : 1;
+    if (this.ghost === want) return;
+    this.ghost += (want - this.ghost) * Math.min(1, dt * 7); if (Math.abs(want - this.ghost) < 0.01) this.ghost = want;
+    const a = this.ghost, tr = a < 1;
+    for (const m of this.ghostMats) { m.opacity = a; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } }
+    for (const o of this.ghostMeshes) { o.visible = a > 0.02; o.castShadow = a > 0.6; }
+  }
+  // 🪑 applyPose insan kemiklerine göre; dört ayaklının iskeleti başka. Onun gövde indirmesi / arkaya yatırması burada geri alınır:
+  // dosyada sit / lie klibi varsa (B1) duruşu klip yapar, yoksa model karnının üstüne çöker (bacaklar yatağa / yere gömülür).
+  poseMover() {
+    const x = Math.min(1, this.poseW || 0), w = x * x * (3 - 2 * x);
+    this.model.rotation.x = 0;
+    this.model.position.set(0, w > 0 && !this.poseActs ? -w * this.size.y * ({ lie: 0.32, floor: 0.25 }[this.poseK] || 0.06) : 0, 0);
+    if (w > 0 && this.poseDrop) { // ad etiketi ve hediye modelin tepesi kadar iner (oturan geyiğin boynuzu yukarıda kalır)
+      const d = w * this.poseDrop[this.poseK === 'lie' ? 'lie' : 'sit'];
+      this.label.position.y = 2.15 - d; this.carryDy = -d; this.carryDz = 0;
+    }
+  }
+  // 🪑 sit / lie kliplerinde modelin tepesi ayaktakine göre ne kadar alçalıyor (yüklenince bir kez; Kurt otururken biraz yükselir)
+  measurePoses(scn) {
+    const top = () => {
+      scn.updateMatrixWorld(true); let hi = -Infinity;
+      scn.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); hi = Math.max(hi, o.boundingBox.clone().applyMatrix4(o.matrixWorld).max.y); } });
+      return hi;
+    };
+    const h = {};
+    for (const [k, a] of [['idle', this.actions.idle], ['sit', this.poseActs.sit], ['lie', this.poseActs.lie]]) {
+      if (!a) continue;
+      this.mixer.stopAllAction(); a.reset().play(); this.mixer.update(0); h[k] = top();
+    }
+    this.mixer.stopAllAction();
+    if (Number.isFinite(h.idle)) this.poseDrop = { sit: Number.isFinite(h.sit) ? h.idle - h.sit : 0, lie: Number.isFinite(h.lie) ? h.idle - h.lie : 0 };
+  }
+  poseClips() { // 🪑 otururken (sandalye, yer) 'sit', uzanırken 'lie' klibi; özel hareket / sersemlemede önce kalkar (applyPose gibi)
+    const pw = this.specialT > 0 || this.stunT > 0 ? null : this.poseWant;
+    const want = pw ? (pw.k === 'lie' ? 'lie' : 'sit') : null;
+    if (want === this.poseClip || (want && !this.poseActs[want])) return;
+    this.poseClip = want;
+    if (!want) return this.play(this.animName, true); // kalktı: hatırlanan hareket
+    const a = this.poseActs[want];
+    a.reset(); a.setEffectiveWeight(1).fadeIn(0.35).play();
+    if (this.cur && this.cur !== a) this.cur.fadeOut(0.35);
+    this.cur = a;
+  }
+  updateMover(dt, t) { // yürüyüşü klipler yapar; burada yalnızca 👋 V sevinci ve 💫 sersemleme
+    const calm = 1 - Math.min(1, this.poseW || 0); // otururken / uzanırken durur
+    this.body.position.y = this.emoteT > 0 ? Math.abs(Math.sin(t * 9)) * 0.12 * calm : 0;
+    this.body.rotation.z = this.stunT > 0 ? Math.sin(t * 18) * 0.12 * calm : 0;
+  }
   update(dt, t) {
     restorePose(this); // 🪑 kodla bükülen kemikler (oturma, kahve kolu) önce animasyondaki hâline döner
+    if (this.castT > 0 && (this.castT -= dt) <= 0) this.play(this.castWant || 'idle', true); // 🔥 cast bitti: yürüyüşe dön
+    if (this.seqQ && (this.seqT -= dt) <= 0) this.nextSeq(); // 🦌 büyü toplama → kükreme
+    if (this.trigT > 0 && ((this.trigT -= dt) <= 0 || this.stunT > 0 || this.poseW > 0.05)) { this.trigT = 0; this.play('idle', true); } // 🎬 bitti / kesildi
+    if (this.poseActs) this.poseClips(); // 🪑 dört ayaklının sit / lie klibi
     if (this.mixer) this.mixer.update(dt);
     if (this.tail) this.updateTail(dt);
     if (this.legs) this.updateTest(dt, t);
+    if (this.body) this.updateMover(dt, t); // 🎭
     applyPose(this, dt, t); // 🪑
+    if (this.body) this.poseMover(); // 🎭 tek parça modelin oturuşu (applyPose'un gövde indirmesinin yerine)
     this.updateArm(dt);
-    if (this.carry) { this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + (this.carryDy || 0) + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); this.carry.position.z = this.carryDz || 0; } // 🪑 carryDy/Dz: oturunca / uzanınca hediye de iner
-    this.label.visible = !this.isMe;
+    this.updateGhost(dt); // 🔥
+    const seen = this.isMe || !(this.ghost < 0.5); // görünmezken adı, hediyesi, konuşma balonu da görünmez
+    if (this.carry) { this.carry.visible = seen; this.carry.rotation.y += dt * 1.5; this.carry.position.y = 1.95 + (CHARS[this.char].carryUp || 0) + (this.carryDy || 0) + Math.sin(t * 4) * 0.04 + (this.stunT > 0 ? 0.3 : 0); this.carry.position.z = this.carryDz || 0; } // 🪑 carryDy/Dz: oturunca / uzanınca hediye de iner
+    if (this.bubble) this.bubble.visible = seen;
+    this.label.visible = !this.isMe && seen;
   }
-  dispose() { scene.remove(this.root); clearTimeout(this.bubbleT); }
+  dispose() { scene.remove(this.root); clearTimeout(this.bubbleT); this.ghostMats?.forEach(m => m.dispose()); }
 }
 
 // Dönüşüm: oyuncunun avatarını başka bir karakter modeliyle değiştirir (yeni model yüklenince)
 function swapAvatar(h, char, isMe, name = CHARS[char].name) {
   if (h.pending == null ? h.avatar.char === char : h.pending === char) return;
   if (h.avatar.char === char) { h.pending = null; return; }
-  h.pending = char;
+  if (h.failed === char) return; // 🎭 bu formun modeli yüklenemedi: eski görünüş kalır (başka forma geçince yeniden dener)
+  h.failed = null; h.pending = char;
   const nu = new Avatar(char, name, isMe);
   nu.root.visible = false;
   nu.ready.then(() => {
     if (h.pending !== char) { nu.dispose(); return; }
+    if (nu.failed) { nu.dispose(); h.pending = null; h.failed = char; return; }
     const old = h.avatar;
     nu.root.position.copy(old.root.position); nu.root.rotation.copy(old.root.rotation);
     nu.setCarry(old.carryColor, old.carryGold); nu.stunT = old.stunT; nu.setCup(old.cupWant); copyPose(nu, old);
-    nu.play(old.animName === 'special' ? 'idle' : old.animName, true);
+    nu.play(['special', 'trig'].includes(old.animName) ? 'idle' : old.animName, true);
     nu.root.visible = true; old.dispose(); h.avatar = nu; h.pending = null;
     poof(nu.root.position);
   });
@@ -898,7 +1092,9 @@ function updateMonster(dt) {
   monster.root.position.lerp(monster.target, Math.min(1, dt * 6));
   let dr = monster.r - monster.root.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   monster.root.rotation.y += dr * Math.min(1, dt * 5);
-  monster.mixer?.update(dt);
+  const frozen = (monster.frozenT = (monster.frozenT || 0) - dt) > 0; // 🦌 kükremeyle dondu: olduğu pozda kalır, üstünden buz saçılır
+  if (frozen && (monster.iceT = (monster.iceT || 0) - dt) <= 0 && monster.root.visible) { monster.iceT = 0.5; poof(monster.root.position, { n: 14, y: 1.8, speed: 0.6, color: 0x9be7ff, size: 0.1 }); }
+  monster.mixer?.update(frozen ? 0 : dt);
 }
 
 function makeBubble(text) {
@@ -993,6 +1189,7 @@ function interaction() {
     const i = nearestSpot();
     if (i >= 0) return { btn: 'Saklan', text: `Saklan: ${SPOTS[i].n}`, act: () => { me.hidden = i + 1; me.hideReq = performance.now(); send({ t: 'hide', i }); } };
   }
+  if (!hsState && raidHide()) { const i = nearestSpot(); if (i >= 0 && SPOTS[i].a !== 'cellar') return { btn: 'Saklan', text: `👹 Saklan: ${SPOTS[i].n}`, act: () => { me.hidden = i + 1; me.hideReq = performance.now(); send({ t: 'hide', i }); } }; } // 👹 baskında saklambaç olmadan (raid.js)
   // ☕ Kafe: salondaki kapı, kafeden çıkış, tezgâhtan kahve alma
   if (inHouseP(me.pos) && me.pos.y < 0.5 && Math.hypot(me.pos.x - CAFE_DOOR.x, me.pos.z - CAFE_DOOR.z) < 1.3)
     return { btn: 'Gir', text: '☕ Kafeye gir', act: () => teleport([CAFE_SPAWN.x, 0, CAFE_SPAWN.z], Math.PI, true) };
@@ -1078,9 +1275,18 @@ function startLocal(char, p) {
   me.avatar.root.position.copy(me.pos);
   $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
   setTimeout(() => { loadChar(4); loadChar(5); }, 2500); // dönüşüm modellerini önceden yükle (dönüşüm anında olsun)
-  const f = FORM_OF[char];
-  if (f) { document.body.classList.add('canform'); $('btnForm').textContent = CHARS[f].icon; setTimeout(() => feed(`${CHARS[f].icon} T tuşuyla ${CHARS[f].dat} dönüşebilirsin!`), 1500); }
   if (char === LOOK_CHAR) document.body.classList.add('looker'); // 🎭 karakter testi bölümü görünür
+  const forms = FORMS_OF[char];
+  if (forms) { // 🎭 dönüşüm paneli: yalnızca bu karakterin formları görünür
+    document.body.classList.add('canform'); $('btnForm').textContent = '🎭';
+    $('morphSelf').textContent = `${CHARS[char].icon} Kendi hâline dön`;
+    document.querySelectorAll('#morph [data-morph]').forEach(b => b.classList.toggle('hidden', +b.dataset.morph !== 0 && !forms.includes(+b.dataset.morph)));
+    forms.forEach(f => { const b = $('morph').querySelector(`.mgrid [data-morph="${f}"]`); b?.parentNode.appendChild(b); }); // panel sırası = FORMS_OF sırası = 1, 2, 3... tuşları
+    $('morphKeys').textContent = forms.length > 1 ? `1–${forms.length}` : '1';
+    const names = forms.map(f => CHARS[f].name).join(forms.length > 2 ? ', ' : ' ya da ');
+    setTimeout(() => feed(`🎭 ${TOUCH ? '🎭 butonuyla' : 'T tuşuyla'} dönüş: ${names}`), 1500);
+    setTimeout(() => forms.forEach(loadChar), 6000); // modelleri önceden indir: dönüşüm anında olsun
+  }
   if (ADMINS.includes(char)) { document.body.classList.add('admin'); setTimeout(() => feed(TOUCH ? '👑 Adminsin! 👑 butonuyla admin panelini aç.' : '👑 Adminsin! P tuşuyla admin panelini aç.'), 2500); }
   lockPointer();
 }
@@ -1109,18 +1315,21 @@ function onSnap(s) {
   }
   const ids = new Set();
   for (const p of s.players) {
-    const look = p.form || p.char;
+    const look = formOf(p) || p.char;
     if (p.id === myId) {
       me.score = p.score; me.carrying = p.carry != null; me.avatar.setCarry(p.carry, p.carryGold); swapAvatar(me, look, true); me.cup = p.cup || null; me.sips = p.sips || 0; me.avatar.setCup(me.cup);
       if (myChar === LOOK_CHAR) markLook(p.form);
+      if ((p.form || 0) !== myForm) markMorph(p.form || 0); // 🎭 şu anki form (yetenek ve hız buna göre)
+      me.avatar.invis = !!p.inv; // 🔥 Tilki Ateşi (kendinde yarı saydam)
       if (me.hideReq && performance.now() - me.hideReq < 600) continue; // sunucu henüz işlemedi
       me.hidden = p.hidden >= 0 ? p.hidden + 1 : 0; continue; // 0 = saklanmadı, n = SPOTS[n-1]
     }
     ids.add(p.id);
     let r = remotes.get(p.id);
-    if (!r) { r = { avatar: new Avatar(look, lookName(p), false), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
+    if (!r) { r = { avatar: new Avatar(look, lookName(p), false, p.char), target: new THREE.Vector3(...p.p), r: p.r }; r.avatar.root.position.copy(r.target); remotes.set(p.id, r); }
     swapAvatar(r, look, false, lookName(p));
     r.target.set(...p.p); r.r = p.r; r.hidden = p.hidden >= 0; r.avatar.setCup(p.cup); r.avatar.poseWant = p.pose || null;
+    r.avatar.invis = !!p.inv; // 🔥 Tilki Ateşi: görünmez
     if (r.avatar.specialT <= 0 && r.avatar.stunT <= 0) r.avatar.play(p.anim);
     r.avatar.setCarry(p.carry, p.carryGold);
   }
@@ -1128,7 +1337,7 @@ function onSnap(s) {
   // HUD
   $('timer').textContent = '🎄 Yılbaşı Hediye Avı';
   $('scores').innerHTML = '<div style="opacity:.7"><span>Oyuncu</span><span>🎁</span></div>' + [...s.players].sort((a, b) => b.score - a.score)
-    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[p.form || p.char].icon} ${esc(lookName(p))}</span><span>${p.score}</span></div>`).join('');
+    .map(p => `<div class="${p.id === myId ? 'me' : ''}"><span>${CHARS[formOf(p) || p.char].icon} ${esc(lookName(p))}</span><span>${p.score}</span></div>`).join('');
   const nameOf = id => { const p = s.players.find(q => q.id === id); return p ? lookName(p) : '?'; };
   let st;
   if (hsState) {
@@ -1153,6 +1362,7 @@ function big(text) { const b = $('big'); b.textContent = text; b.style.opacity =
 
 function onFx(m) {
   if (!joined) return;
+  if (m.kind === 'event') return onEvent(m); // 🎪 etkinlikler (events.js)
   if (m.kind === 'msg') feed(m.text);
   else if (m.kind === 'countdown') { feed(m.text); startCountdown(m.ms); } // 🎉 herkeste aynı anda 10 sn
   else if (m.kind === 'pickup') sfx('pickup', { vol: 0.8 }) || beep(880, 0.08, 'triangle');
@@ -1193,7 +1403,7 @@ function onFx(m) {
     else feed(`😱 Uzun Adam ${m.name} peşinde!`);
   } else if (m.kind === 'caught') {
     if (m.id === myId) { big('Uzun Adam seni yakaladı! 😵'); duck(4); if (!sfx('caught')) { beep(55, 1.5, 'sawtooth', 0, 0.12); beep(110, 0.4, 'square', 0, 0.08); } }
-    else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i", Aga1: "Aga1'i", Aga2: "Aga2'yi", Aga3: "Aga3'ü" })[m.name] || m.name} yakaladı!`);
+    else feed(`😵 Uzun Adam ${({ Enes: "Enes'i", Serenay: "Serenay'ı", Berkay: "Berkay'ı", Ahri: "Ahri'yi", 'Lee Sin': "Lee Sin'i", Aga1: "Aga1'i", Aga2: "Aga2'yi", Aga3: "Aga3'ü", 'Kızıl Kitsune': "Kızıl Kitsune'yi", 'Buz Kurdu': "Buz Kurdu'nu", 'Kızıl Gölge': "Kızıl Gölge'yi", 'Altın Geyik': "Altın Geyik'i" })[m.name] || m.name} yakaladı!`);
   } else if (m.kind === 'snow') {
     if (m.id === myId) { const b = balls.get('c' + m.cid); if (b) { balls.delete('c' + m.cid); balls.set(m.bid, b); } }
     else { spawnBall(m.bid, m.p, m.v); sfx('snow_throw', { pos: m.p, vary: 0.08 }); }
@@ -1207,6 +1417,8 @@ function onFx(m) {
     }
   } else if (m.kind === 'emote') {
     if (m.id !== myId) remoteEmote(remotes.get(m.id)?.avatar); // 👋
+  } else if (m.kind === 'anim') { // 🎬 T panelinden tetiklenen klip (kendinde de sunucu onaylayınca başlar)
+    (m.id === myId ? me?.avatar : remotes.get(m.id)?.avatar)?.trigger(m.clip);
   } else if (m.kind === 'coffee') {
     feed(m.text); if (m.id === myId) sfx('pickup', { rate: 0.85, vol: 0.7 }) || beep(660, 0.1, 'sine');
   } else if (m.kind === 'sip') {
@@ -1216,10 +1428,48 @@ function onFx(m) {
   } else if (m.kind === 'feat') {
     feed(m.text); sfx('feat', { rate: m.on ? 1 : 0.85 }) || beep(m.on ? 880 : 440, 0.12, 'triangle');
   } else if (m.kind === 'transform') {
+    if (m.form && !CHARS[m.form]) return; // bu sayfanın tanımadığı yeni form
     if (m.test) feed(m.form ? `🧪 ${m.name} test için ${CHARS[m.form].icon} ${CHARS[m.form].name} kılığında` : `🧪 ${m.name} kendi hâline döndü`);
-    else feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[FORM_OF[m.char]].name} tekrar ${m.name} oldu.`);
+    else feed(m.form ? `${m.name} ${CHARS[m.form].dat} dönüştü! ${CHARS[m.form].icon}` : `${CHARS[m.from || FORM_OF[m.char]]?.name || 'O'} tekrar ${m.name} oldu.`); // 🎭 m.from: neyden döndü
+    if (m.id === myId) me.dash = null; // (yetenek beklemesi formdan bağımsız sürer: form değiştirip sıfırlanmaz)
     const tav = m.id === myId ? null : remotes.get(m.id)?.avatar;
     if (!sfx('transform', { pos: tav?.root.position })) { beep(660, 0.12, 'triangle'); beep(990, 0.18, 'triangle', 0.1); beep(1320, 0.25, 'sine', 0.2, 0.1); }
+  } else if (m.kind === 'abilwait') { // sunucu: yetenek henüz hazır değil (sayfa yenilenmişse istemci bilmiyordu)
+    abilNext[m.a] = performance.now() + m.left;
+    if (me.dash) { me.dash = null; me.avatar.specialT = 0; } // sunucu kabul etmedi: atılışı / boynuz hamlesini kes
+    const ab = Object.values(ABILITY).find(a => a.k === m.a);
+    if (ab) feed(`${ab.icon} ${ab.name} ${Math.ceil(m.left / 1000)} sn sonra hazır`);
+  } else if (m.kind === 'ability') { // 🔥 Tilki Ateşi / 🐾 Pençe Atılışı
+    const mine = m.id === myId, av = mine ? me.avatar : remotes.get(m.id)?.avatar;
+    if (mine) abilNext[m.k || m.a] = performance.now() + m.cd; // 🦌 kükreme ve hamle ortak 'deer' beklemesinde
+    if (m.a === 'foxfire') {
+      av?.cast(); // çöküp zıplar, havada döner, kuyruklar açılır (başkalarında bu sırada kaybolur)
+      sfx('special', { pos: mine ? null : av?.root.position, rate: 1.35 }) || beep(880, 0.15, 'sine');
+      if (mine) { big('🔥 Görünmezsin!'); feed(`🔥 Tilki Ateşi: ${m.ms / 1000} sn kimse seni göremez, Uzun Adam da`); }
+    } else if (m.a === 'roar') { // 🦌 büyü toplar, sonra şahlanıp kükrer (etkisi 'roar' ile gelir); bu sırada yürüyemez
+      const R = ABILITY[14].roar;
+      if (av) { av.specialT = R.chargeT + R.roarT; if (!av.seq([['charge', R.chargeT], ['roar', R.roarT]])) av.play('special', true); }
+      if (mine) me.dash = null;
+      sfx('special', { pos: mine ? null : av?.root.position, rate: 0.8 }) || beep(330, 0.5, 'sine');
+      if (av) poof(av.root.position, { n: 30, y: 0.5, speed: 0.5, color: 0xffd166, size: 0.09 }); // altın büyü kıvılcımları
+    } else if (m.a === 'ram') { // 🦌 Boynuz Hamlesi (kendinde F'ye basınca başladı)
+      const t = ABILITY[14].ram.animT;
+      if (av && !mine) { av.specialT = t; if (!av.seq([['ram', t]])) av.play('special', true); }
+      sfx('special', { pos: mine ? null : av?.root.position, rate: 0.7 }) || beep(160, 0.2, 'sawtooth');
+    } else {
+      if (av && !mine) { av.specialT = av.specialDur || 0.6; av.play('special', true); }
+      sfx('special', { pos: mine ? null : av?.root.position }) || beep(220, 0.2, 'sawtooth');
+    }
+  } else if (m.kind === 'roar') { // 🦌 kükreme anı: altın dalga; Uzun Adam yakındaysa donar ve kovalamayı bırakır
+    const mine = m.id === myId, av = mine ? me.avatar : remotes.get(m.id)?.avatar;
+    if (av) poof(av.root.position, { n: 80, y: 1.3, speed: 3.4, color: 0xffd166, size: 0.14 });
+    sfx('special', { pos: mine ? null : av?.root.position, rate: 0.5 }) || beep(110, 0.7, 'sawtooth', 0, 0.08); // (ayrı ses dosyası yok: özel hareket sesi kalın)
+    if (m.hit) {
+      poof(new THREE.Vector3(...m.p), { n: 70, y: 2.2, speed: 1.3, color: 0x9be7ff, size: 0.16 }); // Uzun Adam'ın üstünde buz
+      monster.frozenT = m.ms / 1000;
+      if (mine) big('🦌 Uzun Adam dondu!');
+      feed(`🦌 ${m.name} kükredi: Uzun Adam ${m.ms / 1000} sn dondu!`);
+    } else if (mine) feed('🦌 Kükreme: yakında Uzun Adam yok');
   } else if (m.kind === 'stun') {
     const av = m.id === myId ? me.avatar : remotes.get(m.id)?.avatar;
     if (av) av.stunT = 1.2;
@@ -1286,9 +1536,18 @@ addEventListener('keydown', e => {
     return;
   }
   if ((e.key === 'Enter' || (e.code === 'KeyG' && !e.repeat && $('admin').classList.contains('hidden') && !$('settings')?.offsetParent)) && joined) { e.preventDefault(); openChat(); return; } // G de sohbeti açar (kutuya 'g' yazılmaz)
+  if (!$('morph').classList.contains('hidden')) { // 🎭 panel açıkken: 1..n form, sonraki rakamlar 🎬 animasyon, 0 kendi hâli, T / Esc kapat
+    const d = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
+    if (d) {
+      const i = +d[1], fs = FORMS_OF[myChar] || [];
+      if (!i) morphTo(0); else if (i <= fs.length) morphTo(fs[i - 1]); else { const em = emoteList()[i - fs.length - 1]; if (em) triggerAnim(em[0]); }
+      return;
+    }
+    if (e.code === 'Escape' || (e.code === 'KeyT' && !e.repeat)) { toggleMorph(false); return; }
+  }
   keys[e.code] = true;
-  if (e.code === 'KeyF') special();
-  if (e.code === 'KeyT') transform();
+  if (e.code === 'KeyF') special(e.repeat);
+  if (e.code === 'KeyT' && !e.repeat) transform();
   if (e.code === 'KeyE' && !e.repeat) doAct();
   if (e.code === 'KeyQ') throwSnow();
   if (e.code === 'KeyH' && !e.repeat) toggleHs();
@@ -1351,11 +1610,133 @@ function groundAt(p) {
 const joy = { id: null, x: 0, y: 0, cx: 0, cy: 0 };
 let runOn = false, look = { id: null, x: 0, y: 0 };
 const joyBase = $('joy'), joyKnob = $('joyKnob');
-function special() { if (joined && me.avatar.specialT <= 0 && me.avatar.stunT <= 0) send({ t: 'special' }); }
+function special(repeat) {
+  if (!joined || me.avatar.stunT > 0 || (hsState?.phase === 'count' && hsState.seeker === myId)) return; // ebe gözü kapalı sayarken F yok (atılış onu yerinden de oynatırdı)
+  const ab = ABILITY[myForm];
+  if (ab) { if (!repeat) useAbility(ab); return; } // 🦊🐺 forma özel yetenek (basılı tutunca tekrar tekrar denemesin)
+  if (me.avatar.specialT <= 0) send({ t: 'special' });
+}
 $('btnSpecial').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); special(); }, { passive: false });
-function transform() { if (joined && FORM_OF[myChar] && me.avatar.specialT <= 0) send({ t: 'transform' }); }
+// 🔥🐾 Forma özel yetenekler. Bekleme süresini sunucu da tutar; abilNext yalnızca göstermek ve boşuna göndermemek için.
+const abilNext = {};
+function useAbility(ab) {
+  const left = Math.ceil(((abilNext[ab.k] || 0) - performance.now()) / 1000);
+  if (left > 0) return feed(`${ab.icon} ${ab.name} ${left} sn sonra hazır`);
+  if (me.hidden) return;
+  if (ab.k === 'foxfire') {
+    abilNext.foxfire = performance.now() + 1000; send({ t: 'ability' }); // sunucu onaylayınca gerçek bekleme gelir
+  } else if (ab.k === 'pounce') {
+    if (me.avatar.specialT > 0 || me.dash) return;
+    abilNext.pounce = performance.now() + ab.cd * 1000; send({ t: 'ability' });
+    me.dash = { left: ab.dashT, v: ab.dist / ab.dashT, dx: Math.sin(me.r), dz: Math.cos(me.r) }; // baktığı yöne
+    me.avatar.specialT = me.avatar.specialDur || ab.dashT; me.avatar.play('special', true);
+  } else if (ab.k === 'deer') { // 🦌 koşarken Boynuz Hamlesi, dururken / yürürken Kükreme (ortak bekleme)
+    if (me.avatar.specialT > 0 || me.dash || !me.grounded) return;
+    if (me.gait === 'run') {
+      const r = ab.ram;
+      abilNext.deer = performance.now() + ab.cd * 1000; send({ t: 'ability', mode: 'ram' });
+      me.dash = { left: r.dashT, v: r.dist / r.dashT, dx: Math.sin(me.r), dz: Math.cos(me.r) };
+      me.avatar.specialT = r.animT; if (!me.avatar.seq([['ram', r.animT]])) me.avatar.play('special', true);
+    } else { abilNext.deer = performance.now() + 1000; send({ t: 'ability', mode: 'roar' }); } // sunucu onaylayınca kükrer
+  }
+}
+let abilTxt = '';
+function abilityHud() { // telefonda Özel düğmesi: yeteneğin simgesi ve kalan bekleme
+  const ab = ABILITY[myForm]; let s = 'Özel';
+  if (ab) { const left = Math.ceil(((abilNext[ab.k] || 0) - performance.now()) / 1000); s = left > 0 ? `${ab.icon} ${left}` : ab.icon; }
+  if (s !== abilTxt) { abilTxt = s; $('btnSpecial').textContent = s; $('btnSpecial').classList.toggle('abil', !!ab); }
+}
+function transform() {
+  if (joined && FORMS_OF[myChar]) return toggleMorph(); // 🎭 dönüşüm paneli
+  if (joined && FORM_OF[myChar] && me.avatar.specialT <= 0) send({ t: 'transform' });
+}
 $('btnForm').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); transform(); }, { passive: false });
-function jump() { if (joined && !me.fly && me.grounded && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = JUMP_V; me.grounded = false; sfx('jump', { vol: 0.45, vary: 0.1 }) || beep(520, 0.08, 'sine'); } }
+
+// ---------------------------- 🎭 Dönüşüm paneli: yalnızca kendi formların (FORMS_OF) ----------------------------
+let myForm = -1; // ilk anlık görüntüde paneldeki işaret yerine otursun
+function toggleMorph(open = $('morph').classList.contains('hidden')) {
+  if (open && !(joined && FORMS_OF[myChar])) return;
+  $('morph').classList.toggle('hidden', !open);
+  if (!open) return;
+  $('admin').classList.add('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+  for (const k in keys) keys[k] = false;
+  fillEmotes();
+  FORMS_OF[myChar].forEach(c => { // önizleme resmi: model inince bir kez çizilir
+    const th = $('morph').querySelector(`[data-morph="${c}"] .th`);
+    if (th && !th.dataset.done) {
+      th.dataset.done = 1;
+      loadChar(c).then(g => {
+        th.parentNode.classList.toggle('soon', !g); if (!g) delete th.dataset.done; // 🎭 dosyası henüz yok: soluk durur, panel yeniden açılınca dener
+        const u = g && morphThumb(g); if (u) { th.style.backgroundImage = `url(${u})`; th.textContent = ''; }
+      });
+    }
+  });
+}
+function morphTo(f) {
+  if (!joined || !(f === 0 || FORMS_OF[myChar]?.includes(f))) return;
+  toggleMorph(false); lockPointer();
+  if (f === myForm) return;
+  if (!f) return send({ t: 'morph', form: 0 });
+  loadChar(f).then(g => { // 🎭 modeli inmeyen forma dönüşülmez (dosya henüz yoksa oyun bozulmasın)
+    if (g) send({ t: 'morph', form: f });
+    else feed(`${CHARS[f].icon} ${CHARS[f].name} henüz hazır değil (model dosyası yok)`);
+  });
+}
+// 🎬 Animasyonlar: o anki görünüşün klipleri (Berkay kendi hâli, Altın Geyik; Kızıl Gölge'de fazladan klip yok → bölüm gizli).
+// Yalnızca görüntü; sunucu karakteri, görünüşü ve klip adını denetleyip herkese yayar (ANIMS).
+function emoteList() { return EMOTE_CHARS.includes(myChar) ? CHARS[myForm > 0 ? myForm : myChar]?.emotes || [] : []; }
+function fillEmotes() {
+  const list = emoteList(), n0 = (FORMS_OF[myChar] || []).length;
+  $('emoBox').classList.toggle('hidden', !list.length);
+  $('emoGrid').innerHTML = list.map(([c, name, icon], i) => `<button data-emo="${c}"><kbd>${n0 + i + 1}</kbd>${icon} ${name}</button>`).join('');
+  $('emoKeys').textContent = list.length ? ` · ${n0 + 1}–${n0 + list.length} animasyon` : '';
+}
+function triggerAnim(c) {
+  toggleMorph(false); lockPointer();
+  if (!canAct() || me.pose || me.avatar.specialT > 0) return;
+  send({ t: 'anim', clip: c });
+}
+function markMorph(f) {
+  myForm = f;
+  document.querySelectorAll('#morph [data-morph]').forEach(b => b.classList.toggle('on', +b.dataset.morph === f));
+}
+let thumbRT = null;
+function morphThumb(g) { // modeli ekran dışında küçük bir resme çizer (oyunun kendi çizicisiyle)
+  try {
+    const S = 160, sc = new THREE.Scene(), o = SkeletonUtils.clone(g.scene); // iskeletli (Ahri, Lee Sin) de doğru çizilsin
+    const idle = g.animations?.find(a => /idle/i.test(a.name)); // iskeletli Kitsune / Kurt: bağlama pozu yerine duruş klibi (Kurt'un başı öne baksın)
+    if (idle) { const mx = new THREE.AnimationMixer(o); mx.clipAction(idle).play(); mx.update(0); }
+    sc.add(o, new THREE.HemisphereLight(0xffffff, 0x445566, 2.2));
+    const dl = new THREE.DirectionalLight(0xffffff, 2.4); dl.position.set(1.5, 3, 4); sc.add(dl);
+    sc.updateMatrixWorld(true); // kemikli modelde kutu kemiklerin yerinden hesaplanır
+    const box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50), d = Math.max(sz.y, sz.x, sz.z * 0.75) / 2 / Math.tan(THREE.MathUtils.degToRad(15)) * 1.1;
+    cam.position.set(c.x + d * 0.35, c.y + sz.y * 0.08, c.z + d); cam.lookAt(c);
+    thumbRT ||= new THREE.WebGLRenderTarget(S, S, { samples: 4 });
+    const prev = renderer.getRenderTarget(), px = new Uint8Array(S * S * 4);
+    const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+    renderer.setRenderTarget(thumbRT); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam);
+    renderer.readRenderTargetPixels(thumbRT, 0, 0, S, S, px); renderer.setRenderTarget(prev); renderer.setClearColor(cc, ca);
+    const cv = document.createElement('canvas'); cv.width = cv.height = S;
+    const ctx = cv.getContext('2d'), img = ctx.createImageData(S, S);
+    const lin = v => Math.round(255 * Math.min(1, Math.pow(v / 255, 1 / 2.2))); // çizim hedefi doğrusal renkte: ekrana göre aç
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { // WebGL'de satırlar alttan başlar
+      const i = ((S - 1 - y) * S + x) * 4, j = (y * S + x) * 4;
+      img.data[j] = lin(px[i]); img.data[j + 1] = lin(px[i + 1]); img.data[j + 2] = lin(px[i + 2]); img.data[j + 3] = px[i + 3];
+    }
+    ctx.putImageData(img, 0, 0);
+    return cv.toDataURL();
+  } catch { return null; }
+}
+$('morph').addEventListener('click', e => {
+  e.stopPropagation();
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'morphClose') toggleMorph(false);
+  else if (b.dataset.emo) triggerAnim(b.dataset.emo);
+  else if (b.dataset.morph) morphTo(+b.dataset.morph);
+});
+function jump() { if (joined && !me.fly && me.grounded && me.avatar.stunT <= 0 && me.avatar.specialT <= 0) { me.vy = CHARS[myForm]?.jump || JUMP_V; me.grounded = false; sfx('jump', { vol: 0.45, vary: 0.1 }) || beep(520, 0.08, 'sine'); } }
 $('btnJump').addEventListener('touchstart', e => { e.preventDefault(); ensureAudio(); hold.up = true; jump(); }, { passive: false });
 $('btnJump').addEventListener('touchend', () => hold.up = false);
 $('btnDown').addEventListener('touchstart', e => { e.preventDefault(); hold.down = true; }, { passive: false });
@@ -1373,7 +1754,7 @@ function markLook(f) { // 🎭 Aga1'in şu anki kılığı panelde işaretli ols
 function toggleAdmin(open = $('admin').classList.contains('hidden')) {
   if (!isAdmin() && open) return;
   $('admin').classList.toggle('hidden', !open);
-  if (open) { if (document.pointerLockElement) document.exitPointerLock(); for (const k in keys) keys[k] = false; }
+  if (open) { $('morph').classList.add('hidden'); if (document.pointerLockElement) document.exitPointerLock(); for (const k in keys) keys[k] = false; }
 }
 function setPower(k, on) {
   if (!isAdmin()) return;
@@ -1399,7 +1780,7 @@ const R = 55; // joystick yarıçapı (px)
 addEventListener('touchstart', e => {
   if (!joined) return;
   for (const t of e.changedTouches) {
-    if (t.target.closest('button, input, #chat, #admin')) continue;
+    if (t.target.closest('button, input, #chat, #admin, #morph')) continue;
     if (t.clientX < innerWidth * 0.45 && joy.id === null) {
       joy.id = t.identifier; joy.cx = t.clientX; joy.cy = t.clientY; joy.x = joy.y = 0;
       joyBase.style.left = (t.clientX - R) + 'px'; joyBase.style.top = (t.clientY - R) + 'px'; joyBase.classList.add('active');
@@ -1472,11 +1853,17 @@ function tick() {
       // kameraya göre yön
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const wx = mx * cos + mz * sin, wz = -mx * sin + mz * cos;
-      const sp = (running ? RUN : WALK) * (me.slowT > 0 ? 0.5 : 1) * (me.fast ? 2.2 : 1); // kartopu yiyen yavaşlar, admin süper hızlı
+      const sp = (running ? RUN : WALK) * (me.slowT > 0 ? 0.5 : 1) * (me.fast ? 2.2 : 1) * (CHARS[myForm]?.speed || 1); // kartopu yiyen yavaşlar, admin süper hızlı, 🦊🐺 formlar hızlı
       me.pos.x += wx * sp * dt; me.pos.z += wz * sp * dt;
       const targetR = Math.atan2(wx, wz);
       let dr = targetR - me.r; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); me.r += dr * Math.min(1, dt * 12);
       anim = running ? 'run' : 'walk';
+    }
+    me.gait = anim; // 🦌 F koşarken başka (Boynuz Hamlesi)
+    if (me.dash) { // 🐾 Pençe Atılışı: baktığı yöne hızla atılır; bitince vardığı yeri sunucuya söyler (sunucu yolu denetler, çarptığını sersemletir)
+      const d = me.dash, st = Math.min(dt, d.left); d.left -= dt;
+      me.pos.x += d.dx * d.v * st; me.pos.z += d.dz * d.v * st;
+      if (d.left <= 0 || av.stunT > 0 || me.hidden || me.pose) { me.dash = null; collide(me.pos, me.ghost); send({ t: 'pounce', p: [+me.pos.x.toFixed(3), +me.pos.y.toFixed(3), +me.pos.z.toFixed(3)] }); }
     }
     collide(me.pos, me.ghost);
     // Zıplama / yerçekimi: zemin yer ya da üstüne çıktığın eşya (duvardan geçerken eşyalar da yok sayılır)
@@ -1490,12 +1877,21 @@ function tick() {
     poseHold(me, dt); // 🪑 oturan / uzanan yerinde kalır
     stepSounds(dt, me.grounded, anim === 'walk' || anim === 'run', anim === 'run', inYardP(me.pos) || inLunaP(me.pos) ? 'snow' : 'wood'); // 🔊 ayak sesleri
     if (av.specialT > 0) anim = 'special';
+    else if (av.actions.jump && !me.fly) { // 🦌 zıplarken 'jump', yüksekten inince kısa 'land' klibi (başkalarına da anim adıyla gider)
+      if (!me.grounded) { me.airT = (me.airT || 0) + dt; me.airTop = Math.max(me.airTop ?? me.pos.y, me.pos.y); if (me.vy > 0.5 || me.airT > 0.25) anim = 'jump'; } // basamaktan inmek zıplama sayılmaz
+      else {
+        const L = av.actions.land, ls = L && (av.span?.land || [0, L.getClip().duration]);
+        if (me.airTop != null && me.airTop - me.pos.y > 0.8 && L) me.landT = Math.min(0.8, (ls[1] - ls[0]) / (L.timeScale || 1)); // yere değip toparlanma (~0,6 sn)
+        me.airT = 0; me.airTop = null;
+        if ((me.landT = (me.landT || 0) - dt) > 0) anim = 'land';
+      }
+    }
     if (av.stunT > 0) { anim = 'idle'; av.root.rotation.z = Math.sin(t * 20) * 0.08; } else av.root.rotation.z = 0;
     if (anim !== 'special') av.play(anim);
     av.root.position.copy(me.pos); av.root.rotation.y = me.r;
     av.root.visible = !me.hidden;
     av.update(dt, t);
-    updatePrompt();
+    updatePrompt(); abilityHud();
 
     // Hediye toplama & teslim (saklambaçta kapalı)
     pickT -= dt;
@@ -1538,6 +1934,7 @@ function tick() {
   updateAudio(dt, joined && me ? me.pos : null, !(joined && me) ? 'lobby' : inBasementP(me.pos) ? 'cellar' : inLunaP(me.pos) ? 'luna' : inYardP(me.pos) ? 'yard' : 'house', fireLight.position);
   updateFireworks(dt, scene, feat.fireworks, joined && me ? me.pos : null, camera); // 🎆 havai fişek + geri sayım gösterisi
   updateLuna(dt, camera); // 🎡 lunapark yalnızca kamera oradayken çizilir ve döner
+  updateEvents(dt, t); // 🎪 etkinlik efektleri (hediyelerin zıplamasından sonra: düşen hediyeler)
   // Bodrumdayken dışarının ay ışığı içeri vurmasın
   const where = !me ? 0 : inCafeP(me.pos) ? 2 : inBasementP(me.pos) ? 1 : 0, k = Math.min(1, dt * 4); // 0 ev/bahçe, 1 bodrum, 2 kafe
   moon.intensity += ([1.0, 0.05, 0.05][where] - moon.intensity) * k;
@@ -1551,7 +1948,10 @@ initFood({ scene, send, CAFE, colliders }); // 🍰 kafede tatlı vitrini, ürü
 initAnim({ scene, propLoads, send, remotes, getMe: () => me, isJoined: () => joined, canAct }); // 🪑 oturma, uzanma, el sallama
 initSnowman({ scene, ws, send, colliders, getFeat: () => feat, canAct }); // ⛄ kardan adam
 initLuna({ scene, colliders, teleport, feed, getFeat: () => feat, setYaw: v => { yaw = v; } }); // 🎡 lunapark
+initEvents({ scene, camera, giftMeshes, send, feed, big, isAdmin, getMe: () => me, myId: () => myId, avOf: id => (id === myId ? me?.avatar : remotes.get(id)?.avatar) }); // 🎪 etkinlikler (admin panelindeki düğmeleri de ekler)
+initRaid({ scene, camera, monster, feed, big, getMe: () => me }); // 👹 baskın: ışıklar, uyarılar (raid.js)
 initQuality({ renderer, scene, camera, moon, snowGeo, SNOW_N, propLoads }); // ⚙️ kalite seviyeleri (quality.js)
+initAdminX({ scene, camera, send, remotes, giftMeshes, monster, feed, isAdmin, getMe: () => me, getSnap: () => lastSnap, getFeat: () => feat, getMyId: () => myId, isJoined: () => joined }); // 👑 adminx.js (⚙️ paneli kurulduktan sonra)
 tick();
 function lockPointer() { if (TOUCH) return; try { renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); } catch {} }
 if (location.search.includes('debug')) window.dbg = { scene, camera, colliders, collide, groundAt, keys, refineColliders, interaction, throwSnow, balls, remotes, get me() { return me; }, get hs() { return hsState; }, get feat() { return feat; }, setPower, toggleAdmin };

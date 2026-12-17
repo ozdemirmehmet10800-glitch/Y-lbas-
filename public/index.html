@@ -77,6 +77,7 @@
   #btnJump { right: 34px; bottom: 132px; background: linear-gradient(#3a86ff, #1f5fc4); }
   #btnForm { display: none; right: 128px; bottom: 124px; width: 64px; height: 64px; font-size: 28px; background: linear-gradient(#8ecbff, #4a6fd1); }
   body.canform #btnForm { display: block; }
+  #btnSpecial.abil { font-size: 26px; background: linear-gradient(#ff9a5a, #c2410c); } /* 🔥🐾 forma özel yetenek + kalan bekleme */
   #btnRun.on { background: linear-gradient(#2a9d8f, #1b6e64); }
   #btnAct { display: none; right: 120px; bottom: 200px; width: 64px; height: 64px; font-size: 15px; background: linear-gradient(#e9f4ff, #9cc3ea); color: #12304f; }
   [data-f], .adm { display: none; }
@@ -100,6 +101,34 @@
   #admin .looks button { padding: 6px 8px; font-size: 14px; }
   body.touch #admin { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); max-height: 92vh; overflow-y: auto; width: 250px; padding: 10px 12px; gap: 4px; }
   body.touch #admin button { font-size: 14px; padding: 6px 10px; }
+  /* 🎭 Dönüşüm paneli: Enes, Serenay, Berkay (test: Aga1-3), T tuşu / 🎭 butonu; herkes yalnızca kendi formlarını görür */
+  #morph { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 400px; max-width: 94vw; max-height: 94vh; overflow-y: auto; pointer-events: auto; background: #150c26f0; border: 2px solid #b48cff99; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  #morph h3 { margin: 0; color: #dcc8ff; font-size: 18px; display: flex; justify-content: space-between; align-items: center; }
+  #morph button { box-shadow: none; border: 2px solid #ffffff33; background: #ffffff14; font-weight: 600; }
+  #morph #morphClose { padding: 2px 10px; font-size: 14px; }
+  #morph .mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #morph .mgrid button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 6px 8px; font-size: 15px; border-radius: 12px; }
+  #morph .th { width: 100%; aspect-ratio: 1; border-radius: 9px; background: radial-gradient(#3a2a5a, #120a20) center / cover no-repeat; display: flex; align-items: center; justify-content: center; font-size: 48px; }
+  #morph .mgrid small { opacity: .7; font-size: 11px; font-weight: 400; }
+  #morph #morphSelf { font-size: 15px; padding: 8px; }
+  #morph button.on { background: linear-gradient(#7b4fd1, #4b2a8f); border-color: #dcc8ffcc; }
+  #morph button.on .th { box-shadow: 0 0 0 2px #dcc8ff inset; }
+  #morph button.soon { opacity: .45; } /* 🎭 model dosyası henüz yok */
+  #morph .msec { color: #dcc8ff; font-size: 14px; font-weight: 700; margin: 2px 0 6px; } /* 🎬 Animasyonlar */
+  #morph .msec small { opacity: .6; font-weight: 400; font-size: 11px; margin-left: 4px; }
+  #morph .egrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #morph .egrid button { padding: 7px 8px; font-size: 14px; border-radius: 10px; text-align: left; display: flex; align-items: center; gap: 6px; }
+  #morph .egrid kbd { font-size: 11px; opacity: .7; }
+  body.touch #morph .egrid kbd { display: none; }
+  #morph .mhint { opacity: .6; font-size: 12px; text-align: center; }
+  body.touch #morph .mhint { display: none; }
+  @media (max-height: 560px) { /* yatay telefon: dördü tek sırada */
+    #morph { width: 470px; padding: 8px 10px; gap: 6px; }
+    #morph .mgrid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    #morph .mgrid button { font-size: 13px; padding: 4px 4px 6px; }
+    #morph .mgrid small { display: none; }
+    #morph .th { font-size: 34px; }
+  }
   #btnDown { display: none; right: 212px; bottom: 120px; width: 64px; height: 64px; font-size: 26px; background: linear-gradient(#3a86ff, #1f5fc4); }
   body.flying #btnDown { display: block; }
   #hsBtn { position: absolute; right: 14px; bottom: 62px; pointer-events: auto; font-size: 15px; padding: 8px 14px; box-shadow: none; background: #ffffff26; border: 2px solid #fff5; }
@@ -157,7 +186,7 @@
     <div class="cards" id="cards"></div>
     <button id="joinBtn">Eve Gir</button>
     <div class="err" id="err"></div>
-    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> Enes Lee Sin'e, Serenay Ahri'ye dönüşür · <span data-f="snow"><kbd>Q</kbd> kartopu · </span><kbd>E</kbd> etkileşim (kafe, kahve) · <span data-f="hs"><kbd>H</kbd> saklambaç · </span><kbd>P</kbd> admin paneli (Berkay, Aga1) · fareyle kamerayı çevir</div>
+    <div class="keys"><kbd>W A S D</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket (yakındakinin hediyesini düşürür) · <kbd>T</kbd> 🎭 dönüşüm paneli (Enes: Lee Sin, Buz Kurdu · Serenay: Ahri, Kızıl Kitsune · Berkay: Kızıl Gölge, Altın Geyik ve daha fazlası) ·<span data-f="snow"><kbd>Q</kbd> kartopu · </span><kbd>E</kbd> etkileşim (kafe, kahve) · <span data-f="hs"><kbd>H</kbd> saklambaç · </span><kbd>P</kbd> admin paneli (Berkay, Aga1) · fareyle kamerayı çevir</div>
   </div>
 </div>
 
@@ -207,8 +236,25 @@
       <button data-look="4">🦊 Ahri</button><button data-look="5">🥋 Lee Sin</button>
     </div>
   </div>
+  <div id="morph" class="hidden">
+    <h3>🎭 Dönüşüm <button id="morphClose">✕</button></h3>
+    <div class="mgrid"><!-- yalnızca senin formların görünür (game.js FORMS_OF); sıra = 1, 2... tuşları -->
+      <button data-morph="5" class="hidden"><div class="th">🥋</div><b>Lee Sin</b><small>Dövüşçü keşiş · F: Sıçrayış</small></button>
+      <button data-morph="4" class="hidden"><div class="th">🦊</div><b>Ahri</b><small>Dokuz kuyruklu · F: Kuyruk Savurma</small></button>
+      <button data-morph="13" class="hidden"><div class="th">🥷</div><b>Kızıl Gölge</b><small>Kapüşonlu zırhlı savaşçı · F: Gölge Darbesi</small></button>
+      <button data-morph="14" class="hidden"><div class="th">🦌</div><b>Altın Geyik</b><small>En yüksek zıplar · F: 🦌 Kükreme (Uzun Adam donar), koşarken boynuz hamlesi</small></button>
+      <button data-morph="10" class="hidden"><div class="th">🦊</div><b>Kızıl Kitsune</b><small>Çevik, yüksek zıplar · F: 🔥 sersemletir + 12 sn görünmezlik</small></button>
+      <button data-morph="11" class="hidden"><div class="th">🐺</div><b>Buz Kurdu</b><small>En hızlı koşan · F: 🐾 atılıp sersemletir</small></button>
+    </div>
+    <div id="emoBox" class="hidden"><!-- 🎬 yalnızca Berkay / Aga1; o anki görünüşün klipleri (game.js CHARS.emotes) -->
+      <div class="msec">🎬 Animasyonlar <small>yalnızca görüntü · yürüyünce biter</small></div>
+      <div class="egrid" id="emoGrid"></div>
+    </div>
+    <button data-morph="0" id="morphSelf">🧔 Kendi hâline dön</button>
+    <div class="mhint"><kbd id="morphKeys">1–2</kbd> seç<span id="emoKeys"></span> · <kbd>0</kbd> kendi hâlin · <kbd>T</kbd> kapat</div>
+  </div>
   <div id="blind"><div>🙈 Sen ebesin — gözlerini kapattın, sayıyorsun...</div><div id="blindN"></div><div style="font-size:16px;opacity:.7">Diğerleri saklanıyor. Sayma bitince bul onları!</div></div>
-  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> dönüşüm (Enes → Lee Sin, Serenay → Ahri) · <span data-f="snow"><kbd>Q</kbd>/tık kartopu (bahçede) · </span><kbd>E</kbd> etkileşim (kafe, kahve, otur) · <kbd>V</kbd> el salla · <kbd>X</kbd> yere otur · <span data-f="hs"><kbd>H</kbd> saklambaç · </span><span class="adm"><kbd>P</kbd> admin paneli · </span><kbd>G</kbd>/<kbd>Enter</kbd> sohbet · <kbd>M</kbd> müzik · <kbd>Esc</kbd> fareyi bırak</div>
+  <div id="help"><kbd>WASD</kbd> yürü · <kbd>Shift</kbd> koş · <kbd>Boşluk</kbd> zıpla · <kbd>F</kbd> özel hareket · <kbd>T</kbd> 🎭 dönüşüm paneli (Enes, Serenay, Berkay) · <span data-f="snow"><kbd>Q</kbd>/tık kartopu (bahçede) · </span><kbd>E</kbd> etkileşim (kafe, kahve, otur) · <kbd>V</kbd> el salla · <kbd>X</kbd> yere otur · <span data-f="hs"><kbd>H</kbd> saklambaç · </span><span class="adm"><kbd>P</kbd> admin paneli · </span><kbd>G</kbd>/<kbd>Enter</kbd> sohbet · <kbd>M</kbd> müzik · <kbd>Esc</kbd> fareyi bırak</div>
 </div>
 
 <div id="fade"></div>
